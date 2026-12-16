@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+data/
+config.json
+versions/
+*.db
+*.db-*
+*.xlsx
+!sample/*.xlsx
+.DS_Store

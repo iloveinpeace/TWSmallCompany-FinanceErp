@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台灣小公司財務 ERP</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E📒%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span id="companyName">台灣小公司財務 ERP</span><small id="companyTax"></small></div>
+  <div class="period">
+    <label>期間 <input type="date" id="pStart"></label>
+    <span>～</span>
+    <input type="date" id="pEnd">
+    <button class="ghost" data-range="month">本月</button>
+    <button class="ghost" data-range="year">今年</button>
+    <button class="ghost" data-range="all">全部</button>
+    <button id="btnExport" class="primary">⬇ 匯出 Excel</button>
+  </div>
+  <div class="me"><span id="meName"></span>
+    <button class="ghost small" id="btnPassword">修改密碼</button>
+    <button class="ghost small" id="btnLogout">登出</button></div>
+</header>
+
+<nav class="tabs">
+  <button data-tab="overview" class="active">總覽</button>
+  <button data-tab="entry">快速記帳</button>
+  <button data-tab="journal">日記帳</button>
+  <button data-tab="trial">科目餘額表</button>
+  <button data-tab="bank">銀行明細匯入</button>
+  <button data-tab="reports">四大報表</button>
+  <button data-tab="accounts">會計科目</button>
+  <button data-tab="settings">設定</button>
+</nav>
+
+<div id="banner" class="banner" hidden></div>
+<main>
+<!-- 總覽 -->
+<section id="tab-overview" class="tab active">
+  <div class="kpis" id="kpis"></div>
+  <div class="grid2">
+    <div class="card"><h3>款項分類彙總</h3><div id="ovCategory"></div></div>
+    <div class="card"><h3>款項狀態</h3><div id="ovStatus"></div></div>
+    <div class="card"><h3>每月收支</h3><div id="ovMonthly"></div></div>
+    <div class="card"><h3>費用科目排行</h3><div id="ovExpense"></div></div>
+  </div>
+</section>
+
+<!-- 快速記帳 -->
+<section id="tab-entry" class="tab">
+  <div class="card">
+    <div class="modes" id="modes">
+      <button data-mode="expense" class="active">支出</button>
+      <button data-mode="income">收入</button>
+      <button data-mode="pay">付清應付款</button>
+      <button data-mode="custom">自訂分錄（多行借貸）</button>
+    </div>
+    <p class="hint keys">鍵盤操作：<kbd>Enter</kbd> 跳下一欄　科目欄直接打代號（例如 62）會自動補完，也可以打中文名稱，<kbd>↑</kbd><kbd>↓</kbd> 選擇　金額可以打算式（例如 350*3）　<kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd> 儲存　<kbd>Option</kbd>/<kbd>Alt</kbd>+<kbd>1</kbd>～<kbd>4</kbd> 切換模式</p>
+    <form id="entryForm" autocomplete="off">
+      <input type="hidden" name="id">
+      <div class="row">
+        <label class="date">日期<input type="date" name="date" required></label>
+        <label class="simple-only acct-label"><span id="lblMain">借方科目</span><input name="main" placeholder="代號或名稱"></label>
+        <label class="simple-only acct-label"><span id="lblOther">貸方科目</span><input name="other" placeholder="代號或名稱"></label>
+        <label class="simple-only">金額<input name="amount" inputmode="decimal" placeholder="0" class="calc"></label>
+        <label class="simple-only narrow">單價<input name="unit_price" inputmode="decimal" placeholder="選填" class="calc" data-enter-skip></label>
+        <label class="simple-only narrow">數量／期數<input name="quantity" inputmode="decimal" value="1" class="calc" data-enter-skip></label>
+      </div>
+      <div id="settle" class="settle" hidden></div>
+      <div class="custom-only">
+        <table class="lines"><thead><tr><th>會計科目</th><th>借方</th><th>貸方</th><th>行備註</th><th></th></tr></thead>
+          <tbody id="lineRows"></tbody>
+          <tfoot><tr><td><button type="button" class="ghost" id="addLine">＋ 新增一行</button></td>
+            <td id="sumD" class="num"></td><td id="sumC" class="num"></td><td id="sumMsg" colspan="2"></td></tr></tfoot>
+        </table>
+      </div>
+      <div class="row">
+        <label class="grow">支出項目／摘要<input name="description" placeholder="例：11 月電信費"></label>
+        <label>列報人／單位<input name="counterparty" list="dlCounterparty" placeholder="例：中華電信"></label>
+        <label>款項分類<input name="category" list="dlCategory" placeholder="例：一般支出"></label>
+      </div>
+      <div class="row">
+        <label>款項狀態<input name="status" list="dlStatus" placeholder="例：已付款"></label>
+        <label class="grow">憑證／備註<input name="note" placeholder="例：發票 AB12345678（在這欄按 Enter 直接儲存）"></label>
+      </div>
+      <div class="preview" id="preview"></div>
+      <div class="actions">
+        <button type="submit" class="primary" id="btnSave">儲存分錄（⌘/Ctrl+Enter）</button>
+        <button type="button" class="ghost" id="btnReset">清除</button>
+        <span id="formMsg"></span>
+      </div>
+    </form>
+  </div>
+  <div class="card"><h3>最近輸入</h3><div id="recent"></div></div>
+</section>
+
+<!-- 日記帳 -->
+<section id="tab-journal" class="tab">
+  <div class="card">
+    <div class="row"><label class="grow">搜尋<input id="jSearch" placeholder="摘要、對象、分類、狀態、備註"></label></div>
+    <div id="journal"></div>
+  </div>
+</section>
+
+<!-- 科目餘額表 -->
+<section id="tab-trial" class="tab">
+  <div class="card">
+    <div class="row">
+      <label>顯示層級<select id="tbLevel"><option value="detail">明細（含子目）</option><option value="account">只看科目（4 碼）</option></select></label>
+      <label class="check"><input type="checkbox" id="tbZero"> 顯示零餘額科目</label>
+      <label class="grow">篩選<input id="tbFilter" placeholder="代號或名稱，例如 1103、銀行"></label>
+      <button class="ghost" id="btnTbExport">⬇ 匯出這張表</button>
+    </div>
+    <p class="hint">期間用右上角的日期。點任何一個科目可以看明細分類帳（逐筆＋累計餘額）。</p>
+    <div class="report wide" id="trial"></div>
+  </div>
+</section>
+
+<!-- 銀行匯入 -->
+<section id="tab-bank" class="tab">
+  <div class="card">
+    <h3>1. 匯入銀行明細（CSV 或 Excel .xlsx）</h3>
+    <p class="hint">系統會自動找「日期、摘要、支出／存入（或金額）、餘額」欄位，支援民國年與 Big5 編碼；重複匯入的交易會自動略過。</p>
+    <div class="row">
+      <label>入帳的銀行科目<select id="bankAcct"></select></label>
+      <label class="grow">選擇檔案<input type="file" id="bankFile" accept=".csv,.xlsx,.xlsm,.txt"></label>
+      <button class="primary" id="btnImport">匯入</button>
+    </div>
+    <div id="importMsg"></div>
+  </div>
+  <div class="card">
+    <h3>2. 確認科目並建立分錄</h3>
+    <div class="row">
+      <label>顯示<select id="bankStatus"><option value="pending">待處理</option><option value="done">已建立分錄</option><option value="ignored">已忽略</option><option value="all">全部</option></select></label>
+      <span class="grow"></span>
+      <button class="primary" id="btnBook">為勾選項目建立分錄</button>
+      <button class="ghost" id="btnIgnore">忽略勾選</button>
+      <button class="ghost" id="btnBankDel">刪除勾選</button>
+    </div>
+    <div id="bankList"></div>
+  </div>
+</section>
+
+<!-- 報表 -->
+<section id="tab-reports" class="tab">
+  <div class="modes" id="reportTabs">
+    <button data-r="balance" class="active">資產負債表</button>
+    <button data-r="income">損益表</button>
+    <button data-r="cashflow">現金流量表</button>
+    <button data-r="equity">權益變動表</button>
+  </div>
+  <div class="card report" id="report"></div>
+</section>
+
+<!-- 科目 -->
+<section id="tab-accounts" class="tab">
+  <div class="card">
+    <h3>新增／修改科目</h3>
+    <form id="acctForm" class="row write-only" autocomplete="off">
+      <label class="narrow">代號<input name="code" required></label>
+      <label>名稱<input name="name" required></label>
+      <label>類別<select name="type">
+        <option value="asset">資產</option><option value="liability">負債</option><option value="equity">權益</option>
+        <option value="revenue">收入</option><option value="expense">費用</option></select></label>
+      <label>子分類<input name="subtype" list="dlSubtype" placeholder="例：營業費用"></label>
+      <label>現金流量<select name="cf">
+        <option value="operating">營業</option><option value="investing">投資</option>
+        <option value="financing">籌資</option><option value="cash">現金本身</option></select></label>
+      <label class="grow">銀行摘要關鍵字<input name="keywords" placeholder="逗號分隔，例：台電,電費"></label>
+      <label class="narrow">啟用<select name="active"><option value="1">是</option><option value="0">否</option></select></label>
+      <button class="primary">儲存</button>
+    </form>
+  </div>
+  <div class="card">
+    <div class="row"><label class="grow">搜尋科目<input id="acctSearch" placeholder="代號或名稱"></label>
+      <label class="check"><input type="checkbox" id="acctShowInactive"> 顯示停用的科目</label><span id="acctCount" class="hint"></span></div>
+    <div id="acctList" class="scroll"></div>
+  </div>
+  <div class="card admin-only">
+    <h3>匯入會計科目表（Excel 或 CSV）</h3>
+    <p class="hint">檔案要有「科目代號」「科目名稱」兩欄（凌越等常見會計軟體匯出的格式可以直接用）。新科目會加入，已有的科目更新名稱；類別、現金流量分類依代號自動判斷。匯入前會自動備份資料庫。</p>
+    <div class="row"><label class="grow">選擇檔案<input type="file" id="chartFile" accept=".xlsx,.xlsm,.csv"></label>
+      <label class="check"><input type="checkbox" id="chartDeactivate"> 檔案裡沒有、也沒用過的科目改成停用</label>
+      <button class="primary" id="btnChartImport">匯入</button></div>
+    <div id="chartMsg"></div>
+  </div>
+</section>
+
+<!-- 設定 -->
+<section id="tab-settings" class="tab">
+  <div class="card">
+    <form id="setForm" autocomplete="off">
+      <h3>公司資料</h3>
+      <div class="row"><label class="grow">公司名稱（報表標題）<input name="company_name"></label>
+        <label>統一編號<input name="tax_id" inputmode="numeric" maxlength="8"></label>
+        <label>負責人<input name="owner_name"></label>
+        <label>會計年度起始月<select name="fiscal_start_month"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option></select></label></div>
+      <h3>記帳選項</h3>
+      <div class="row"><label>幣別單位<input name="currency"></label>
+        <label>預設銀行科目<select name="default_bank_account"></select></label></div>
+      <div class="row"><label class="grow">款項分類選項（逗號分隔）<input name="categories"></label></div>
+      <div class="row"><label class="grow">款項狀態選項（逗號分隔）<input name="statuses"></label></div>
+      <h3>預設科目</h3>
+      <div class="row">
+        <label class="acct-label">預設費用科目<input name="acct_expense_default" class="acct-setting"></label>
+        <label class="acct-label">預設收入科目<input name="acct_income_default" class="acct-setting"></label>
+        <label class="acct-label">應付帳款<input name="acct_ap" class="acct-setting"></label>
+      </div>
+      <div class="row">
+        <label class="acct-label">代墊款（員工代墊）<input name="acct_advance" class="acct-setting"></label>
+        <label class="acct-label">應付薪資<input name="acct_salary_payable" class="acct-setting"></label>
+        <label class="acct-label">累積盈虧<input name="acct_retained" class="acct-setting"></label>
+      </div>
+      <button class="primary admin-only">儲存設定</button> <span id="setMsg"></span>
+      <p class="hint not-admin">只有管理員可以修改設定。</p>
+    </form>
+  </div>
+  <div class="card admin-only" id="usersCard">
+    <h3>使用者</h3>
+    <p class="hint"><b>管理員</b>：全部功能，加上管理使用者、設定、雲端同步。<b>記帳</b>：記帳、匯入、核銷、看報表。<b>唯讀</b>：只能看報表和匯出 Excel。帳號存在公司資料庫裡，有開雲端同步的話每台電腦都能用同一組帳號登入。</p>
+    <div id="userList"></div>
+    <form id="userForm" class="row" autocomplete="off">
+      <label>帳號<input name="username" required autocomplete="off"></label>
+      <label>顯示名稱<input name="display_name"></label>
+      <label>角色<select name="role"><option value="accountant">記帳</option><option value="viewer">唯讀</option><option value="admin">管理員</option></select></label>
+      <label>密碼<input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="至少 8 個字元"></label>
+      <button class="primary">新增使用者</button> <span id="userMsg"></span>
+    </form>
+  </div>
+  <div class="card write-only">
+    <h3>匯入既有的款項明細 Excel <a class="btnlink" href="/api/template">⬇ 下載範本</a></h3>
+    <p class="hint">讀取含「款項分類、列報人／單位、支出項目、單價、數量／期數、款項狀態、憑證／備註」欄位的工作表，自動轉成借貸分錄。可以在「借方科目／貸方科目」欄直接填代號；沒填時：費用科目依關鍵字判斷，未付款→應付帳款、代墊／核銷→代墊款科目、薪資→應付薪資、已付款→預設銀行（科目可在上方「預設科目」修改）。整張表會先檢查，全部正確才匯入。建議先下載範本照格式填。</p>
+    <div class="row"><label class="grow">選擇檔案<input type="file" id="reportFile" accept=".xlsx,.xlsm"></label>
+      <button class="primary" id="btnReportImport">匯入</button></div>
+    <div id="reportMsg"></div>
+    <p class="hint">資料全部存在本機 <code>data/erp.db</code>（SQLite），備份時複製這個檔案即可。</p>
+  </div>
+  <div class="card admin-only" id="syncCard">
+    <h3>雲端同步（讓其他電腦一起用）</h3>
+    <p class="hint">把資料庫同步到雲端硬碟資料夾（Google Drive、Dropbox、OneDrive、iCloud Drive 都可以）。<b>編輯端</b>每次修改後幾秒內自動上傳；<b>檢視端</b>啟動時自動下載、每分鐘檢查新版本，只能看不能改。目前同一時間只能有一台電腦設成編輯端（之後的版本會支援多台同時記帳）。別台電腦安裝後，在第一次啟動畫面選「加入既有公司」並選同一個資料夾。</p>
+    <div class="row">
+      <label>這台電腦的角色<select id="syncRole"><option value="off">不同步</option><option value="editor">編輯端（上傳）</option><option value="viewer">檢視端（唯讀，下載）</option></select></label>
+      <label class="grow">雲端資料夾路徑<input id="syncDir" list="dlCloud" placeholder="例：/Users/你/Library/CloudStorage/GoogleDrive-…/我的雲端硬碟/公司ERP"></label>
+      <button class="primary" id="btnSyncSave">儲存</button>
+    </div>
+    <div class="row">
+      <button class="ghost" id="btnSyncPush">立即上傳</button>
+      <button class="ghost" id="btnSyncPull">從雲端重新下載</button>
+    </div>
+    <div id="syncStatus" class="hint"></div>
+  </div>
+</section>
+</main>
+
+<datalist id="dlCategory"></datalist>
+<datalist id="dlStatus"></datalist>
+<datalist id="dlCounterparty"></datalist>
+<datalist id="dlSubtype"><option>流動資產</option><option>非流動資產</option><option>流動負債</option><option>非流動負債</option><option>股本</option><option>資本公積</option><option>保留盈餘</option><option>其他權益</option><option>營業收入</option><option>營業成本</option><option>營業費用</option><option>其他收益及費損淨額</option><option>營業外收入及利益</option><option>營業外費用及損失</option><option>所得稅</option><option>其他綜合損益</option></datalist>
+<datalist id="dlCloud"></datalist>
+<div id="acctPop" class="acct-pop" hidden></div>
+<div id="modal" class="modal" hidden><div class="box"><button class="ghost small close" id="modalClose">✕ 關閉（Esc）</button><div id="modalBody"></div></div></div>
+<div id="toast"></div>
+<div id="gate" class="gate" hidden><div class="gate-box" id="gateBody"></div></div>
+<script src="/app.js"></script>
+<script src="/gate.js"></script>
+</body>
+</html>
