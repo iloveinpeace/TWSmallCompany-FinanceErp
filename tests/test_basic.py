@@ -116,6 +116,23 @@ class DbTest(unittest.TestCase):
         self.assertFalse(db.is_status_word("代墊款"))
         self.assertTrue(db.is_status_word("已代墊／返還待確認"))
 
+    def test_advances_by_person(self):
+        """代墊款依代墊人彙總；代墊付薪資這種沒有費用的分錄也算進去，但不重複算支出。"""
+        from erp import reports
+        coa.apply_chart(self.conn, coa.builtin_chart("basic"))
+        adv = db.get_settings(self.conn)["acct_advance"]
+        db.save_entry(self.conn, {"date": "2026-01-01", "category": "大明代墊", "counterparty": "大明", "lines": [
+            {"account_code": "6211", "debit": 70}, {"account_code": adv, "credit": 70}]})
+        db.save_entry(self.conn, {"date": "2026-01-02", "category": "薪資", "status": "未付款", "lines": [
+            {"account_code": "6210", "debit": 50}, {"account_code": "2201", "credit": 50}]})
+        db.save_entry(self.conn, {"date": "2026-01-03", "category": "大明代墊", "status": "已代墊／返還待確認", "lines": [
+            {"account_code": "2201", "debit": 50}, {"account_code": adv, "credit": 50}]})
+        ov = reports.overview(self.conn, None, None)
+        ppl = {p["name"]: p["balance"] for p in ov["advances"]["people"]}
+        self.assertEqual(ppl, {"大明": 120})
+        self.assertEqual(sum(g["amount"] for g in ov["by_category"] if g["kind"] == "支出"), 120)
+        self.assertIn(("大明代墊", "轉帳"), {(g["name"], g["kind"]) for g in ov["by_category"]})
+
 
 class ApiTest(unittest.TestCase):
     """啟動真的伺服器，走一次建立公司、登入、權限。"""

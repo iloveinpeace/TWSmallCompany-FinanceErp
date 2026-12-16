@@ -92,6 +92,7 @@ tr.drill.open td { background: #fff7e0 !important; font-weight: 600; }
 tr.drill-detail > td { background: #fbfcfd !important; padding: 4px 8px 12px 24px; }
 tr.drill-detail table { font-size: 13px; border-left: 3px solid #f0c987; }
 tr.drill-detail table th { background: #eef2f5; color: var(--navy); }
+.tag.xfer { background: #eef0f3; color: #5b6b78; }
 .tag.warn { background: var(--alert); color: #8a4b08; }
 .lines td { background: #fff !important; } .lines select { width: 100%; } .lines input { width: 120px; }
 .preview { background: var(--zebra); border-radius: 6px; padding: 8px 12px; margin: 6px 0 12px; font-size: 13px; }

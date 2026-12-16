@@ -131,7 +131,7 @@ def build(conn, start: str | None = None, end: str | None = None) -> bytes:
     det.header(["日期", "款項分類", "列報人／單位", "支出項目", "會計科目", "收支", "單價", "數量／期數", "列報金額", "款項狀態", "憑證／備註"])
     first = det.row
     for e in entries:
-        if e["kind"] == "轉帳":
+        if e["kind"] == "轉帳" and not (e["category"] or e["status"]):
             continue
         qty = e["quantity"] if e["quantity"] else 1
         price = e["unit_price"] if e["unit_price"] else round(e["report_amount"] / qty, 2)

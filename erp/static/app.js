@@ -305,21 +305,24 @@ async function refresh() {
 // ------------------------------------------------------------ 總覽
 async function renderOverview() {
   const [o, ents] = await Promise.all([api('reports/overview?' + period()), api('entries?' + period())]);
-  OV_ENTRIES = ents.filter(e => e.kind === '支出' || e.kind === '收入');
+  OV_ENTRIES = ents.filter(e => e.kind === '支出' || e.kind === '收入' || e.category || e.status);
   const k = (l, v, cls = '') => `<div class="kpi ${cls}"><div class="l">${l}</div><div class="v">${fmt(v)}</div></div>`;
   $('#kpis').innerHTML = k('本期收入', o.total_revenue) + k('本期支出', o.total_expense) +
     k('本期損益', o.net_income, o.net_income < 0 ? 'neg' : 'pos') + k('現金及銀行存款', o.cash, o.cash < 0 ? 'neg' : '') +
     k('應付款項', o.payable) + k('應收款項', o.receivable);
   const totalExp = o.by_category.filter(g => g.kind === '支出').reduce((s, g) => s + g.amount, 0);
   $('#ovCategory').innerHTML = table(['款項分類', '收支', '筆數', '列報金額', '狀態'],
-    o.by_category.map(g => `<tr class="drill" data-drill="cat" data-name="${esc(g.name)}" data-kind="${g.kind}" title="點一下列出這些傳票"><td><span class="caret">▸</span>${esc(g.name)}</td><td><span class="tag ${g.kind === '支出' ? 'out' : 'in'}">${g.kind}</span></td>
+    o.by_category.map(g => `<tr class="drill" data-drill="cat" data-name="${esc(g.name)}" data-kind="${g.kind}" title="點一下列出這些傳票"><td><span class="caret">▸</span>${esc(g.name)}</td><td>${kindTag(g.kind)}</td>
       <td class="num">${g.count}</td><td class="num">${fmt(g.amount)}</td><td>${esc(g.statuses)}</td></tr>`)
       .concat(o.by_category.length ? [`<tr class="grand"><td>累計支出</td><td></td><td></td><td class="num">${fmt(totalExp)}</td><td></td></tr>`] : []),
     { num: [2, 3] });
   $('#ovStatus').innerHTML = table(['款項狀態', '收支', '筆數', '金額'],
     o.by_status.map(s => `<tr class="drill" data-drill="status" data-name="${esc(s.name)}" data-kind="${s.kind}" title="點一下列出這些傳票"><td><span class="caret">▸</span>${/未|待/.test(s.name) ? `<span class="tag warn">${esc(s.name)}</span>` : esc(s.name)}</td>
-      <td><span class="tag ${s.kind === '支出' ? 'out' : 'in'}">${s.kind}</span></td>
+      <td>${kindTag(s.kind)}</td>
       <td class="num">${s.count}</td><td class="num">${fmt(s.amount)}</td></tr>`), { num: [2, 3] });
+  if (o.by_category.some(g => g.kind !== '支出' && g.kind !== '收入'))
+    $('#ovCategory').insertAdjacentHTML('beforeend', '<p class="hint">「轉帳」是沒有費用或收入的分錄（例如請別人代墊薪資：借 應付薪資／貸 代墊款），費用已經在原本那筆記過，所以不重複算進累計支出。</p>');
+  renderAdvances(o.advances);
   bindDrill($('#ovCategory'), 5); bindDrill($('#ovStatus'), 4);
   renderPending();
   $('#ovMonthly').innerHTML = table(['月份', '收入', '支出', '結餘'],
@@ -364,10 +367,39 @@ function drillTable(list) {
   const items = list.map(e => `<div class="ditem">
       <div class="d1"><span class="did">#${e.id}</span><span class="ddate">${e.date}</span>
         <span class="ddesc">${esc(e.description || '（無摘要）')}</span><span class="damt">${fmt(e.report_amount)}</span></div>
-      <div class="d2">${e.counterparty ? `<span class="dwho">${esc(e.counterparty)}</span>` : ''}${catTag(e.category)}${stTag(e.status, e.settled_by)}
+      <div class="d2">${e.counterparty ? `<span class="dwho">${esc(e.counterparty)}</span>` : ''}${e.kind && e.kind !== '支出' && e.kind !== '收入' ? kindTag(e.kind) : ''}${catTag(e.category)}${stTag(e.status, e.settled_by)}
         <button class="ghost small" data-edit="${e.id}">編輯</button></div></div>`);
   const total = list.reduce((s, e) => s + e.report_amount, 0);
   return `<div class="dlist">${items.join('')}<div class="dtotal"><span>合計 ${list.length} 筆</span><b>${fmt(total)}</b></div></div>`;
+}
+
+const kindTag = k => `<span class="tag ${k === '支出' ? 'out' : k === '收入' ? 'in' : 'xfer'}">${k}</span>`;
+
+// 代墊款：依代墊人彙總，點一列展開明細
+function renderAdvances(a) {
+  const box = $('#ovAdvance');
+  if (!a || !a.account) { box.innerHTML = '<p class="hint">請先到「設定 → 預設科目」指定代墊款科目。</p>'; return; }
+  const ppl = a.people;
+  const tot = ppl.reduce((s, p) => s + p.balance, 0);
+  box.innerHTML = `<p class="hint">代墊款科目：${esc(a.account)} ${esc(a.account_name)}（含子科目）。代墊人看「列報人／單位」，累計到期末。</p>` +
+    table(['代墊人', '代墊', '已還', '未還'], ppl.map((p, i) => `<tr class="drill" data-adv="${i}" title="點一下列出明細">
+      <td><span class="caret">▸</span>${p.name === '未填代墊人' ? '<span class="tag cat none">未填代墊人</span>' : esc(p.name)}</td>
+      <td class="num">${fmt(p.advanced)}</td><td class="num">${fmt(p.repaid)}</td>
+      <td class="num">${p.balance ? `<b>${fmt(p.balance)}</b>` : '0'}</td></tr>`)
+      .concat(ppl.length > 1 ? [`<tr class="grand"><td>合計</td><td></td><td></td><td class="num">${fmt(tot)}</td></tr>`] : []), { num: [1, 2, 3] });
+  if (ppl.some(p => p.name === '未填代墊人'))
+    box.insertAdjacentHTML('beforeend', '<p class="hint">「未填代墊人」是貸方記在代墊款科目、但沒有填列報人的傳票，按「編輯」補上列報人就會歸到那個人。</p>');
+  $$('tr[data-adv]', box).forEach(tr => tr.onclick = ev => {
+    if (ev.target.closest('button')) return;
+    const next = tr.nextElementSibling;
+    if (next && next.classList.contains('drill-detail')) { next.remove(); tr.classList.remove('open'); return; }
+    const list = ppl[+tr.dataset.adv].items;
+    const d = document.createElement('tr'); d.className = 'drill-detail';
+    d.innerHTML = `<td colspan="4">${drillTable(list)}</td>`;
+    tr.after(d); tr.classList.add('open');
+    bindEntryActions(d, list);
+  });
+  box.querySelectorAll('tr[data-adv]').forEach(tr => tr.classList.add('drill'));
 }
 
 // 總覽表格點一列，就在下面展開屬於這一列的傳票
@@ -506,6 +538,10 @@ function resetSettle() { SETTLE = { key: '', items: [], checked: new Set(), show
 function updatePreview(withSettle = true) {
   if (withSettle) refreshSettle();
   const lines = buildLines();
+  const adv = SETTINGS.acct_advance;
+  const isAdv = adv && lines.some(l => l.credit && (l.account_code === adv || String(l.account_code).startsWith(adv + '-')));
+  $('#cpLabel').textContent = isAdv ? '代墊人（列報人）' : '列報人／單位';
+  $('#entryForm').counterparty.placeholder = isAdv ? '例：王小明、某某公司（誰先墊錢）' : '例：中華電信';
   const d = lines.reduce((s, l) => s + (l.debit || 0), 0), c = lines.reduce((s, l) => s + (l.credit || 0), 0);
   if (MODE === 'custom') {
     $('#sumD').textContent = fmt(d); $('#sumC').textContent = fmt(c);

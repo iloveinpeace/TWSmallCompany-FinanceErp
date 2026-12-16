@@ -47,6 +47,7 @@
   <div class="grid2 ovgrid">
     <div class="card"><h3>款項分類彙總</h3><div id="ovCategory"></div></div>
     <div class="card"><h3>款項狀態</h3><div id="ovPending" class="pending-sum"></div><div id="ovStatus"></div></div>
+    <div class="card"><h3>代墊款（應還給代墊人）</h3><div id="ovAdvance"></div></div>
     <div class="card"><h3>每月收支</h3><div id="ovMonthly"></div></div>
     <div class="card"><h3>費用科目排行</h3><div id="ovExpense"></div></div>
   </div>
@@ -82,7 +83,7 @@
       </div>
       <div class="row">
         <label class="grow">支出項目／摘要<input name="description" placeholder="例：11 月電信費"></label>
-        <label>列報人／單位<input name="counterparty" list="dlCounterparty" placeholder="例：中華電信"></label>
+        <label><span id="cpLabel">列報人／單位</span><input name="counterparty" list="dlCounterparty" placeholder="例：中華電信"></label>
         <label title="這筆錢的用途。付款進度（未付款、待核銷）請用下面的款項狀態">款項分類（用途）<input name="category" list="dlCategory" placeholder="例：一般支出、薪資"></label>
       </div>
       <div class="row">

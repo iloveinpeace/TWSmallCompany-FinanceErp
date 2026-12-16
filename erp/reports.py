@@ -221,6 +221,56 @@ def equity_statement(conn, start: str | None, end: str | None) -> dict:
     }
 
 
+def _sort_categories(groups) -> list[dict]:
+    """支出分類在前、收入在後，金額大的在前；同名的「轉帳」列緊接在同一個分類後面。"""
+    order = {"支出": 0, "收入": 1}
+    head: dict[str, tuple] = {}
+    for g in groups:
+        k = (order.get(g["kind"], 2), -g["amount"])
+        head[g["name"]] = min(head.get(g["name"], k), k)
+    return sorted(groups, key=lambda g: (head[g["name"]], g["name"], order.get(g["kind"], 2)))
+
+
+def advance_owner(e: dict) -> str:
+    """代墊人：記在「列報人／單位」；沒填時，分類寫成「某某代墊」就用某某。"""
+    who = (e.get("counterparty") or "").strip()
+    if who:
+        return who
+    cat = (e.get("category") or "").strip()
+    if cat.endswith("代墊") and len(cat) > 2:
+        return cat[:-2]
+    return "未填代墊人"
+
+
+def advances(conn, end: str | None, accts: dict | None = None) -> dict:
+    """代墊款科目（設定裡的「代墊款」科目及子科目）的往來，依代墊人彙總：代墊多少、還了多少、還欠多少。
+    算到期末為止（不看期初），因為欠款是累計的。"""
+    accts = accts or {a["code"]: a for a in db.accounts(conn, True)}
+    base = db.get_settings(conn).get("acct_advance") or ""
+    codes = {c for c in accts if base and (c == base or c.startswith(base + "-"))}
+    people: dict[str, dict] = {}
+    if codes:
+        for e in db.list_entries(conn, None, end):
+            net = round(sum(l["credit"] - l["debit"] for l in e["lines"] if l["account_code"] in codes), 2)
+            if not net:
+                continue
+            who = advance_owner(e)
+            p = people.setdefault(who, {"name": who, "advanced": 0.0, "repaid": 0.0, "items": []})
+            if net > 0:
+                p["advanced"] += net
+            else:
+                p["repaid"] += -net
+            p["items"].append(dict(e, report_amount=net))   # 完整傳票（含分錄），展開後可以直接編輯
+    out = []
+    for p in people.values():
+        p["advanced"] = round(p["advanced"], 2); p["repaid"] = round(p["repaid"], 2)
+        p["balance"] = round(p["advanced"] - p["repaid"], 2)
+        out.append(p)
+    out.sort(key=lambda p: (p["name"] == "未填代墊人", -p["balance"]))
+    name = accts.get(base, {}).get("name", "")
+    return {"account": base, "account_name": name, "people": out}
+
+
 def overview(conn, start: str | None, end: str | None) -> dict:
     """首頁儀表板：收入、支出、損益、現金、應付、按款項分類與狀態彙總。"""
     inc = income_statement(conn, start, end)
@@ -240,16 +290,19 @@ def overview(conn, start: str | None, end: str | None) -> dict:
     by_cat: dict[str, dict] = {}
     by_status: dict[str, dict] = {}
     for e in entries:
-        if e["kind"] not in ("支出", "收入"):
-            continue
-        k = e["category"] or ("未分類" + e["kind"])
-        g = by_cat.setdefault((k, e["kind"]), {"name": k, "kind": e["kind"], "amount": 0.0, "count": 0, "statuses": set()})
-        g["amount"] += e["report_amount"]; g["count"] += 1
-        if e["status"]:
-            g["statuses"].add(e["status"])
-        sk = e["status"] or "（未填）"
-        s = by_status.setdefault((sk, e["kind"]), {"name": sk, "kind": e["kind"], "amount": 0.0, "count": 0})
-        s["amount"] += e["report_amount"]; s["count"] += 1
+        pl = e["kind"] in ("支出", "收入")
+        # 沒有收入、費用的分錄（例如代墊付薪資：借 應付薪資／貸 代墊款），有填分類或狀態就一起列出，
+        # 收支欄顯示「轉帳／付款…」，金額不算進累計支出
+        if pl or e["category"]:
+            k = e["category"] or ("未分類" + e["kind"])
+            g = by_cat.setdefault((k, e["kind"]), {"name": k, "kind": e["kind"], "amount": 0.0, "count": 0, "statuses": set()})
+            g["amount"] += e["report_amount"]; g["count"] += 1
+            if e["status"]:
+                g["statuses"].add(e["status"])
+        if pl or e["status"]:
+            sk = e["status"] or "（未填）"
+            s = by_status.setdefault((sk, e["kind"]), {"name": sk, "kind": e["kind"], "amount": 0.0, "count": 0})
+            s["amount"] += e["report_amount"]; s["count"] += 1
     for g in by_cat.values():
         g["statuses"] = "、".join(sorted(g["statuses"]))
         g["amount"] = round(g["amount"], 2)
@@ -270,7 +323,8 @@ def overview(conn, start: str | None, end: str | None) -> dict:
         "payable": round(payable, 2),
         "receivable": round(receivable, 2),
         "total_assets": bs["total_assets"],
-        "by_category": sorted(by_cat.values(), key=lambda g: (g["kind"] != "支出", -g["amount"])),
+        "by_category": _sort_categories(by_cat.values()),
+        "advances": advances(conn, end, accts),
         "by_status": sorted(by_status.values(), key=lambda g: -g["amount"]),
         "expense_by_account": [i for g in inc["expense"] for i in g["items"]],
         "monthly": [monthly[k] for k in sorted(monthly) if monthly[k]["income"] or monthly[k]["expense"]],
