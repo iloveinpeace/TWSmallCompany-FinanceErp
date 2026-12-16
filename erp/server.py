@@ -141,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
         r = p[0]
         sub = p[1] if len(p) > 1 else ""
         if r == "version":
-            return self._json({"version": __version__})
+            return self._json({"version": __version__, **UPDATE_INFO})
         if r == "auth":
             if sub == "status":
                 uid = auth.SESSIONS.get(self._cookie_token())
@@ -152,6 +152,7 @@ class Handler(BaseHTTPRequestHandler):
                     "user": user if user and user["active"] else None,
                     "company_name": st.get("company_name", ""), "tax_id": st.get("tax_id", ""),
                     "device_readonly": sync.load_config().get("role") == "viewer",
+                    "update": UPDATE_INFO,
                 })
             if sub == "login" and m == "POST":
                 b = self._body()
@@ -462,11 +463,23 @@ def _quit():
         os._exit(0)
 
 
+UPDATE_INFO = {"message": "", "notes": ""}
+
+
+def prepare():
+    """打開資料庫（含結構升級）。剛自動更新完時，這一步失敗會換回舊版（見 run.py）。"""
+    if os.environ.get("ERP_UPDATE_MSG"):
+        UPDATE_INFO.update(message=os.environ.pop("ERP_UPDATE_MSG"), notes=os.environ.pop("ERP_UPDATE_NOTES", ""))
+        STARTUP_MSG.append(UPDATE_INFO["message"])
+    if CONN is None:
+        _open()
+
+
 def run(host="127.0.0.1", port=8765, open_browser=True):
     global WORKER, SYNCER
     if host in ("127.0.0.1", "localhost"):
         ALLOWED_HOSTS.update({f"127.0.0.1:{port}", f"localhost:{port}"})
-    _open()
+    prepare()
     SYNCER = sync.Syncer(lambda: CONN, _reopen, LOCK, db.DB_PATH)
     if sync.load_config().get("role") != "off":
         st = SYNCER.sync()          # 啟動時先同步一次

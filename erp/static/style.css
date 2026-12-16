@@ -154,3 +154,4 @@ body.gated > header, body.gated > nav, body.gated > main, body.gated > #banner {
 .pill { font-size: 12px; padding: 3px 10px; border-radius: 12px; background: rgba(255,255,255,.15); white-space: nowrap; cursor: default; }
 .pill.warn { background: #f6c36b; color: #3a2a00; }
 details.hint summary { cursor: pointer; margin: 8px 0; }
+.notes { white-space: pre-wrap; background: var(--zebra); border-radius: 6px; padding: 10px 12px; font-size: 13px; }

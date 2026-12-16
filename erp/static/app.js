@@ -754,8 +754,21 @@ function renderSync() {
 }
 
 // ------------------------------------------------------------ 事件（登入成功後由 gate.js 呼叫）
+async function showUpdateNotes() {
+  const v = await api('version').catch(() => null);
+  if (!v) return;
+  $$('.appVersion').forEach(el => el.textContent = v.version);
+  if (!v.message || localStorage.getItem('erp-update-seen') === v.version + v.message) return;
+  localStorage.setItem('erp-update-seen', v.version + v.message);
+  $('#modalBody').innerHTML = `<h3>${esc(v.message)}</h3>
+    ${v.notes ? `<div class="notes">${esc(v.notes)}</div>` : ''}
+    <p class="hint">資料和設定都沒有變動。舊版程式備份在 <code>versions/</code> 資料夾。</p>`;
+  $('#modal').hidden = false;
+}
+
 async function startApp() {
   await loadMeta();
+  showUpdateNotes();
   const saved = JSON.parse(localStorage.getItem('erp-range') || 'null');
   if (saved) { $('#pStart').value = saved[0]; $('#pEnd').value = saved[1]; }
   else { const y = new Date().getFullYear(); $('#pStart').value = `${y}-01-01`; $('#pEnd').value = `${y}-12-31`; }

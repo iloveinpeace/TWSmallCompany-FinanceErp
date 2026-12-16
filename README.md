@@ -26,7 +26,7 @@
 
 需要 Python 3.9 以上。
 
-1. 到本頁右邊的 **Releases** 下載最新版 zip（或按綠色的 **Code → Download ZIP**），解壓縮到任何資料夾。
+1. 到本頁右邊的 **Releases** 下載最新版的 Source code (zip)，解壓縮到任何資料夾。之後的新版本會在啟動時自動更新。
 2. **macOS**：在 Finder 點兩下 `start.command`。**Windows**：點兩下 `start.bat`。第一次會自動安裝需要的套件，接著瀏覽器會打開 http://127.0.0.1:8765/ 。
 3. 照畫面走完設定精靈：
    - **建立新公司**：公司名稱、統一編號（會檢查檢查碼）、負責人、會計年度起始月、管理員帳號密碼、科目表。
@@ -83,6 +83,18 @@ python3 -m venv .venv
 
 **檔案說明：** 雲端資料夾裡會有 `erp.db`（最新共用版本）、`erp-sync.json`（版本號、檔案雜湊、上傳者）和 `devices/`（正在使用的電腦）。同步設定存在程式資料夾的 `config.json`，不會被雲端版本覆蓋。如果雲端硬碟還沒把最新檔案同步完，程式會等下一次再試，不會讀到一半的檔案。
 
+## 自動更新
+
+每次打開程式的第一步，會檢查這個專案在 GitHub 上的最新版本（Releases）。版本不同就自動下載、更新程式，再用新版啟動，不需要做任何事。
+
+- 只換程式檔案：`data/`（資料庫和備份）、`config.json`（同步設定）、`.venv/` 都不會動。
+- 舊版程式會備份在 `versions/`（保留最近 3 份）。更新失敗或新版打不開，會自動換回舊版，之後不再自動安裝那個版本。
+- 沒有網路時會跳過，照常使用目前的版本。
+- 不想自動更新：在 `config.json` 加上 `"auto_update": false`，或用 `run.py --no-update` 啟動。
+- 用 `git clone` 下載的（有 `.git` 資料夾）不會自動更新，請用 `git pull`。
+
+**發布新版本（給維護者）**：改 `erp/__init__.py` 的 `__version__`、更新 `CHANGELOG.md`，推上 GitHub 後建立一個 Release，標籤用 `v版本號`（例如 `v1.3.0`），內容寫更新說明。大家下次打開程式就會自動更新，更新說明會顯示在畫面上。
+
 ## 資料與備份
 
 - 所有資料都在 `data/erp.db`（SQLite），備份時複製這個檔案就好。
@@ -120,6 +132,7 @@ python3 -m unittest discover -s tests -v
 | `erp/reports.py`、`erp/excel_export.py` | 報表與 Excel 匯出 |
 | `erp/sync.py` | 雲端硬碟資料夾同步（版本、上傳下載、心跳） |
 | `erp/merge.py` | 兩台電腦都改過時的三方合併 |
+| `erp/updater.py` | 啟動時自動更新 |
 | `erp/static/` | 前端（`gate.js` 是登入與設定精靈） |
 
 歡迎開 Issue 回報問題或提出建議。
