@@ -72,6 +72,35 @@ class UpdaterTest(unittest.TestCase):
         self.assertEqual(updater.local_version(self.app), "1.0.0")
         self.assertFalse(os.path.exists(os.path.join(self.app, "NEW.txt")))
 
+    def test_no_release_uses_main_branch(self):
+        import base64
+        import urllib.error
+        zipdata = make_zip("1.2.0", {"CHANGELOG.md": "# 更新紀錄\n\n## 1.2.0（2026-12-16）\n- 新功能A\n\n## 1.1.0\n- 舊的\n"})
+        init = base64.b64encode(b'__version__ = "1.2.0"\n').decode()
+        calls = []
+
+        def get(url, binary=False):
+            calls.append(url)
+            if url.endswith("/releases/latest"):
+                raise urllib.error.HTTPError(url, 404, "nf", {}, None)
+            if "/contents/erp/__init__.py" in url:
+                return {"content": init}
+            if url.endswith("/zipball/main"):
+                return zipdata
+            raise AssertionError(url)
+        updater.latest_release = self._orig[0]
+        updater._get = get
+        r = updater.check_and_update(self.app)
+        self.assertEqual(r["action"], "updated", r)
+        self.assertEqual(updater.local_version(self.app), "1.2.0")
+        self.assertIn("新功能A", r["notes"])
+        self.assertNotIn("舊的", r["notes"])
+        # 再開一次：main 跟本機一樣，不再下載
+        calls.clear()
+        r = updater.check_and_update(self.app)
+        self.assertEqual(r["action"], "latest", r)
+        self.assertFalse(any(u.endswith("/zipball/main") for u in calls))
+
     def test_same_version_does_nothing(self):
         self.fake("1.0.0", b"")
         self.assertEqual(updater.check_and_update(self.app)["action"], "latest")

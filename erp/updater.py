@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import base64
 import datetime as _dt
 import io
 import json
@@ -83,11 +84,46 @@ def latest_release(repo: str) -> dict | None:
         api = os.environ.get("ERP_UPDATE_API", "https://api.github.com")   # 測試用
         r = _get(f"{api}/repos/{repo}/releases/latest")
     except urllib.error.HTTPError as e:
-        if e.code == 404:      # 還沒有發布任何版本
-            return None
+        if e.code == 404:      # 沒有 Release 時，改看 main 分支上的版本號
+            return main_branch(repo, api)
         raise
     return {"version": r.get("tag_name", "").lstrip("vV"), "zip_url": r.get("zipball_url"),
             "notes": (r.get("body") or "").strip(), "name": r.get("name") or r.get("tag_name")}
+
+
+def main_branch(repo: str, api: str, branch: str = "main") -> dict | None:
+    """沒有 Release 時的備案：讀 main 分支的 erp/__init__.py 版本號，下載 main 的壓縮檔。
+    維護者只要把改好的程式（含新版本號）推到 main，大家下次開啟就會更新。"""
+    try:
+        r = _get(f"{api}/repos/{repo}/contents/erp/__init__.py?ref={branch}")
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+    text = base64.b64decode(r.get("content", "")).decode("utf-8", "replace")
+    m = re.search(r"__version__\s*=\s*['\"]([^'\"]+)['\"]", text)
+    if not m:
+        return None
+    return {"version": m.group(1), "zip_url": f"{api}/repos/{repo}/zipball/{branch}", "notes": "",
+            "name": m.group(1)}
+
+
+def changelog_notes(root: str, version: str) -> str:
+    """從 CHANGELOG.md 取出某一版的說明。"""
+    try:
+        text = open(os.path.join(root, "CHANGELOG.md"), encoding="utf-8").read()
+    except OSError:
+        return ""
+    out, on = [], False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            if on:
+                break
+            on = re.search(rf"\b{re.escape(version)}\b", line) is not None
+            continue
+        if on:
+            out.append(line)
+    return "\n".join(out).strip()
 
 
 def _extract(data: bytes, dest: str) -> str:
@@ -192,6 +228,8 @@ def check_and_update(app_dir: str = APP_DIR) -> dict:
         root = _extract(_get(rel["zip_url"], binary=True), tmp)
         if not os.path.isfile(os.path.join(root, "run.py")) or local_version(root) != rel["version"]:
             raise ValueError("下載的檔案跟版本號對不上")
+        if not rel["notes"]:
+            rel["notes"] = changelog_notes(root, rel["version"])
         backup = install(root, app_dir, cur)
         if _requirements_changed(backup, app_dir):
             log("安裝新版需要的套件…")
