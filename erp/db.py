@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 
 DB_PATH = os.environ.get(
@@ -94,7 +95,7 @@ DEFAULT_SETTINGS = {
     "acct_advance": "2219",
     "acct_salary_payable": "2201",
     "acct_retained": "3351",
-    "categories": "一般支出,薪資,代墊,未付款,收入",
+    "categories": "一般支出,薪資,代墊,收入",
     "statuses": "已付款,未付款,已代墊／返還待確認,付款／核銷待確認,已收款,未收款",
 }
 
@@ -108,7 +109,7 @@ def connect(path: str | None = None) -> sqlite3.Connection:
     return conn
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def _migrate(conn) -> None:
@@ -129,6 +130,57 @@ def _migrate(conn) -> None:
         conn.execute("UPDATE entries SET updated_at=created_at WHERE updated_at IS NULL")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_entries_uid ON entries(uid)")
         conn.execute("PRAGMA user_version = 2")
+    if v < 3:
+        _move_status_out_of_category(conn)
+        conn.execute("PRAGMA user_version = 3")
+
+
+# 「款項分類」是這筆錢的用途（一般支出、薪資、代墊、收入…）；
+# 「款項狀態」是付款進度（已付款、未付款、待核銷…）。兩者分開記，統計才不會重複或打架。
+_STATUS_RE = re.compile(r"^(已|未)(付|收)款|待確認|待核銷|核銷|支付命令")
+
+
+def is_status_word(s: str) -> bool:
+    return bool(s) and bool(_STATUS_RE.search(s))
+
+
+def default_category(kind: str) -> str:
+    return {"支出": "一般支出", "收入": "收入"}.get(kind, "")
+
+
+def _entry_kind(conn, codes: list[str]) -> str:
+    if not codes:
+        return ""
+    q = ",".join("?" * len(codes))
+    types = {r[0] for r in conn.execute(f"SELECT type FROM accounts WHERE code IN ({q})", codes)}
+    if "expense" in types and "revenue" not in types:
+        return "支出"
+    if "revenue" in types and "expense" not in types:
+        return "收入"
+    return ""
+
+
+def split_category_status(conn, category: str, status: str, codes: list[str]) -> tuple[str, str]:
+    """分類欄填的是狀態（例如「未付款」）時，搬到狀態欄，分類改成依收支判斷的預設分類。"""
+    if not is_status_word(category):
+        return category, status
+    return default_category(_entry_kind(conn, codes)), status or category
+
+
+def _move_status_out_of_category(conn) -> None:
+    rows = conn.execute("SELECT id, category, status FROM entries WHERE category<>''").fetchall()
+    for eid, cat, st in rows:
+        if not is_status_word(cat):
+            continue
+        codes = [r[0] for r in conn.execute("SELECT account_code FROM lines WHERE entry_id=?", (eid,))]
+        new_cat, new_st = split_category_status(conn, cat, st or "", codes)
+        conn.execute("UPDATE entries SET category=?, status=? WHERE id=?", (new_cat, new_st, eid))
+    r = conn.execute("SELECT value FROM settings WHERE key='categories'").fetchone()
+    if r:
+        cats = [c.strip() for c in (r[0] or "").split(",") if c.strip()]
+        keep = [c for c in cats if not is_status_word(c)]
+        if keep != cats:
+            conn.execute("UPDATE settings SET value=? WHERE key='categories'", (",".join(keep),))
 
 
 def init_db(conn: sqlite3.Connection, path: str | None = None) -> str:
@@ -268,6 +320,8 @@ def save_entry(conn, e: dict, entry_id: int | None = None, user: str = "") -> in
     for f in ("description", "category", "counterparty", "status", "note"):
         vals[f] = (vals[f] or "").strip()
     vals["source"] = vals["source"] or "manual"
+    vals["category"], vals["status"] = split_category_status(
+        conn, vals["category"], vals["status"], [l["account_code"] for l in lines])
     for f in ("unit_price", "quantity"):
         vals[f] = float(vals[f]) if vals[f] not in (None, "") else None
     if entry_id:

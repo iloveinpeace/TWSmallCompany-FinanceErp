@@ -95,6 +95,27 @@ class DbTest(unittest.TestCase):
         self.assertTrue(conn.execute("SELECT uid FROM entries").fetchone()[0])
         self.assertTrue(os.listdir(os.path.join(self.tmp, "backups")))
 
+    def test_status_moved_out_of_category(self):
+        """分類欄填「未付款」：存檔時搬到狀態欄；舊資料升級時也一樣。"""
+        coa.apply_chart(self.conn, coa.builtin_chart("basic"))
+        L = [{"account_code": "6289", "debit": 100}, {"account_code": "2171", "credit": 100}]
+        eid = db.save_entry(self.conn, {"date": "2026-01-01", "category": "未付款", "lines": L})
+        r = self.conn.execute("SELECT category, status FROM entries WHERE id=?", (eid,)).fetchone()
+        self.assertEqual((r["category"], r["status"]), ("一般支出", "未付款"))
+        eid = db.save_entry(self.conn, {"date": "2026-01-01", "category": "薪資", "status": "未付款", "lines": L})
+        r = self.conn.execute("SELECT category, status FROM entries WHERE id=?", (eid,)).fetchone()
+        self.assertEqual((r["category"], r["status"]), ("薪資", "未付款"))
+        # 模擬舊版資料
+        self.conn.execute("UPDATE entries SET category='未付款', status='未付款／支付命令' WHERE id=?", (eid,))
+        self.conn.execute("UPDATE settings SET value='一般支出,未付款,收入' WHERE key='categories'")
+        self.conn.execute("PRAGMA user_version = 2")
+        db.init_db(self.conn, self.path)
+        r = self.conn.execute("SELECT category, status FROM entries WHERE id=?", (eid,)).fetchone()
+        self.assertEqual((r["category"], r["status"]), ("一般支出", "未付款／支付命令"))
+        self.assertEqual(db.get_settings(self.conn)["categories"], "一般支出,收入")
+        self.assertFalse(db.is_status_word("代墊款"))
+        self.assertTrue(db.is_status_word("已代墊／返還待確認"))
+
 
 class ApiTest(unittest.TestCase):
     """啟動真的伺服器，走一次建立公司、登入、權限。"""

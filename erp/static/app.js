@@ -335,10 +335,15 @@ async function renderOverview() {
 const isUnpaid = s => /未/.test(s || '');
 const isToSettle = s => !isUnpaid(s) && /待/.test(s || '');
 function renderPending() {
-  const sum = f => { const l = OV_ENTRIES.filter(e => f(e.status)); return { n: l.length, amt: l.reduce((s, e) => s + e.report_amount, 0) }; };
+  const sum = f => {
+    const l = OV_ENTRIES.filter(e => f(e.status));
+    return { n: l.length, amt: l.reduce((s, e) => s + e.report_amount, 0), names: [...new Set(l.map(e => e.status))].join('、') };
+  };
   const u = sum(isUnpaid), t = sum(isToSettle);
-  $('#ovPending').innerHTML = `<div class="pchip warn" data-p="unpaid" title="點一下列出明細"><span>未付款／未收款</span><b>${fmt(u.amt)}</b><small>${u.n} 筆</small></div>
-    <div class="pchip" data-p="settle" title="點一下列出明細"><span>需要核銷</span><b>${fmt(t.amt)}</b><small>${t.n} 筆</small></div><div class="pdetail" hidden></div>`;
+  const chip = (k, cls, label, x) => `<div class="pchip ${cls}" data-p="${k}" title="點一下列出明細">
+    <span>${label}</span><b>${fmt(x.amt)}</b><small>${x.n} 筆${x.names ? '：' + esc(x.names) : ''}</small></div>`;
+  $('#ovPending').innerHTML = chip('unpaid', 'warn', '未付款／未收款', u) + chip('settle', '', '需要核銷', t) +
+    '<div class="pdetail" hidden></div>';
   const box = $('#ovPending .pdetail');
   $$('#ovPending .pchip').forEach(c => c.onclick = () => {
     const open = !c.classList.contains('open');
@@ -347,19 +352,22 @@ function renderPending() {
     if (!open) return;
     const f = c.dataset.p === 'unpaid' ? isUnpaid : isToSettle;
     const list = OV_ENTRIES.filter(e => f(e.status)).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
-    box.innerHTML = drillTable(list, '款項狀態', e => e.status);
+    box.innerHTML = drillTable(list);
     bindEntryActions(box, list);
   });
 }
-function drillTable(list, otherHead, other, emptyText = '未填') {
-  const rows = list.map(e => `<tr><td>#${e.id}</td><td class="nowrap">${e.date}</td>
-      <td>${esc(e.description || '')}${e.counterparty ? `<span class="hint">｜${esc(e.counterparty)}</span>` : ''}</td>
-      <td>${other(e) ? `<span class="tag ${/未|待/.test(other(e)) ? 'warn' : ''}">${esc(other(e))}</span>` : `<span class="hint">${emptyText}</span>`}</td>
-      <td class="num">${fmt(e.report_amount)}</td>
-      <td class="nowrap"><button class="ghost small" data-edit="${e.id}">編輯</button></td></tr>`);
+// 展開的傳票清單：每筆兩行（第一行：傳票、日期、摘要、金額；第二行：對象、分類、狀態、編輯），窄畫面也不會擠成直排
+const catTag = c => c ? `<span class="tag cat" title="款項分類">${esc(c)}</span>` : '<span class="tag cat none" title="款項分類">未分類</span>';
+const stTag = (s, by) => s ? `<span class="tag ${/未|待/.test(s) ? 'warn' : (by ? 'in' : 'st')}" title="款項狀態">${esc(s)}${by ? ' #' + by : ''}</span>` : '';
+function drillTable(list) {
+  if (!list.length) return '<p class="hint">沒有資料</p>';
+  const items = list.map(e => `<div class="ditem">
+      <div class="d1"><span class="did">#${e.id}</span><span class="ddate">${e.date}</span>
+        <span class="ddesc">${esc(e.description || '（無摘要）')}</span><span class="damt">${fmt(e.report_amount)}</span></div>
+      <div class="d2">${e.counterparty ? `<span class="dwho">${esc(e.counterparty)}</span>` : ''}${catTag(e.category)}${stTag(e.status, e.settled_by)}
+        <button class="ghost small" data-edit="${e.id}">編輯</button></div></div>`);
   const total = list.reduce((s, e) => s + e.report_amount, 0);
-  if (rows.length > 1) rows.push(`<tr class="total"><td colspan="4">合計 ${list.length} 筆</td><td class="num">${fmt(total)}</td><td></td></tr>`);
-  return table(['傳票', '日期', '摘要', otherHead, '金額', ''], rows, { num: [4] });
+  return `<div class="dlist">${items.join('')}<div class="dtotal"><span>合計 ${list.length} 筆</span><b>${fmt(total)}</b></div></div>`;
 }
 
 // 總覽表格點一列，就在下面展開屬於這一列的傳票
@@ -377,10 +385,9 @@ function bindDrill(box, cols) {
     }
     const { drill, name, kind } = tr.dataset;
     const list = drillList(drill, name, kind).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
-    const other = drill === 'status' ? (e => e.category) : (e => e.status);
     const d = document.createElement('tr');
     d.className = 'drill-detail';
-    d.innerHTML = `<td colspan="${cols}">${drillTable(list, drill === 'status' ? '款項分類' : '款項狀態', other, drill === 'status' ? '未分類' : '未填')}</td>`;
+    d.innerHTML = `<td colspan="${cols}">${drillTable(list)}</td>`;
     tr.after(d); tr.classList.add('open');
     bindEntryActions(d, list);
   });
@@ -586,11 +593,11 @@ function entryRows(list, withActions = true) {
   list.forEach(e => {
     e.lines.forEach((l, i) => {
       rows.push(`<tr class="jentry ${i === 0 ? 'first' : ''}">
-        <td>${i === 0 ? '#' + e.id : ''}</td><td>${i === 0 ? e.date : ''}</td>
+        <td>${i === 0 ? '#' + e.id : ''}</td><td class="nowrap">${i === 0 ? e.date : ''}</td>
         <td>${i === 0 ? `<b>${esc(e.description)}</b> ${e.counterparty ? '｜' + esc(e.counterparty) : ''}` : ''}</td>
         <td class="${l.credit ? 'cr' : ''}">${l.account_code} ${esc(l.account_name)}</td>
         <td class="num">${l.debit ? fmt(l.debit) : ''}</td><td class="num">${l.credit ? fmt(l.credit) : ''}</td>
-        <td>${i === 0 ? `${e.category ? `<span class="tag">${esc(e.category)}</span> ` : ''}${e.status ? `<span class="tag ${/未|待/.test(e.status) ? 'warn' : (e.settled_by ? 'in' : '')}">${esc(e.status)}${e.settled_by ? ' #' + e.settled_by : ''}</span>` : ''}` : ''}</td>
+        <td class="cs">${i === 0 ? `${e.category ? catTag(e.category) : ''}${stTag(e.status, e.settled_by)}` : ''}</td>
         <td>${i === 0 && withActions ? `<button class="ghost small" data-edit="${e.id}">編輯</button> <button class="danger small" data-del="${e.id}">刪除</button>` : ''}</td></tr>`);
     });
   });

@@ -21,6 +21,7 @@ main { padding: 16px 20px; max-width: 1400px; margin: auto; }
 .card { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
 .card h3 { margin: 0 0 12px; color: var(--navy); font-size: 15px; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+.grid2.ovgrid { grid-template-columns: repeat(auto-fit, minmax(540px, 1fr)); }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .kpi { background: #fff; border: 1px solid var(--border); border-left: 5px solid var(--head); border-radius: 8px; padding: 12px 14px; }
 .kpi .l { font-size: 12px; color: #5b6b78; } .kpi .v { font-size: 22px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
@@ -51,7 +52,7 @@ tr.grand td { background: var(--navy) !important; color: #fff; font-weight: 700;
 tr.group td { background: var(--sub) !important; font-weight: 700; color: var(--navy); }
 td.indent { padding-left: 28px; }
 .neg { color: var(--red); }
-.tag { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; background: var(--sub); color: var(--navy); }
+.tag { white-space: nowrap; display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; background: var(--sub); color: var(--navy); }
 .tag.out { background: #fdecea; color: var(--red); } .tag.in { background: #e8f6ee; color: var(--green); }
 td.nowrap { white-space: nowrap; }
 .pending-box { display: flex; align-items: center; gap: 12px; padding: 0 12px; align-self: flex-end; height: 38px;
@@ -60,13 +61,29 @@ td.nowrap { white-space: nowrap; }
 .pending-box label.chk { display: flex; flex-direction: row; align-items: center; gap: 5px; margin: 0; font-size: 14px; color: var(--navy); cursor: pointer; white-space: nowrap; }
 .pending-box input[type=checkbox] { width: 17px; height: 17px; margin: 0; accent-color: #c97a10; }
 .pending-sum { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
-.pchip { flex: 1; min-width: 150px; cursor: pointer; padding: 8px 12px; border-radius: 8px; background: var(--sub); display: grid; grid-template-columns: 1fr auto; row-gap: 2px; }
+.pchip { flex: 1; min-width: 140px; cursor: pointer; padding: 8px 12px; border-radius: 8px; background: var(--sub); display: flex; flex-direction: column; gap: 2px; }
 .pchip.warn { background: var(--alert); }
-.pchip span { font-size: 13px; color: #5b6b78; } .pchip b { font-size: 18px; text-align: right; grid-row: span 2; align-self: center; }
+.pchip span { font-size: 13px; color: #5b6b78; } .pchip b { font-size: 20px; }
 .pchip small { color: #8a9aa6; } .pchip.open { outline: 2px solid #f0c987; }
-.pending-sum .pdetail { flex-basis: 100%; border-left: 3px solid #f0c987; }
+.pending-sum .pdetail { flex-basis: 100%; }
 .pending-sum .pdetail[hidden] { display: none; }
 .pending-sum .pdetail table { font-size: 13px; } .pending-sum .pdetail th { background: #eef2f5; color: var(--navy); }
+.tag.cat { background: #fff; border: 1px solid #c9d4dc; color: var(--navy); }
+.tag.cat.none { border-style: dashed; color: #8a9aa6; }
+.tag.st { background: var(--sub); }
+td.cs .tag { margin: 0 4px 2px 0; }
+.dlist { border-left: 3px solid #f0c987; background: #fbfcfd; }
+.ditem { padding: 8px 12px; border-bottom: 1px solid #e6ebef; }
+.ditem .d1 { display: flex; align-items: baseline; gap: 10px; }
+.ditem .did { color: #8a9aa6; font-size: 13px; white-space: nowrap; }
+.ditem .ddate { color: #5b6b78; font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ditem .ddesc { flex: 1; min-width: 0; font-weight: 600; color: var(--navy); overflow-wrap: anywhere; }
+.ditem .damt { white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ditem .d2 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.ditem .dwho { color: #5b6b78; font-size: 13px; margin-right: 2px; }
+.ditem .d2 button { margin-left: auto; }
+.dtotal { display: flex; justify-content: space-between; padding: 8px 12px; background: var(--total); font-weight: 700; }
+tr.drill-detail > td { padding: 4px 8px 12px 20px !important; }
 tr.drill { cursor: pointer; }
 tr.drill:hover td { background: #fff7e0 !important; }
 tr.drill .caret { display: inline-block; width: 1.1em; color: #8a9aa6; transition: transform .15s; }

@@ -44,7 +44,7 @@
 <!-- 總覽 -->
 <section id="tab-overview" class="tab active">
   <div class="kpis" id="kpis"></div>
-  <div class="grid2">
+  <div class="grid2 ovgrid">
     <div class="card"><h3>款項分類彙總</h3><div id="ovCategory"></div></div>
     <div class="card"><h3>款項狀態</h3><div id="ovPending" class="pending-sum"></div><div id="ovStatus"></div></div>
     <div class="card"><h3>每月收支</h3><div id="ovMonthly"></div></div>
@@ -83,10 +83,10 @@
       <div class="row">
         <label class="grow">支出項目／摘要<input name="description" placeholder="例：11 月電信費"></label>
         <label>列報人／單位<input name="counterparty" list="dlCounterparty" placeholder="例：中華電信"></label>
-        <label>款項分類<input name="category" list="dlCategory" placeholder="例：一般支出"></label>
+        <label title="這筆錢的用途。付款進度（未付款、待核銷）請用下面的款項狀態">款項分類（用途）<input name="category" list="dlCategory" placeholder="例：一般支出、薪資"></label>
       </div>
       <div class="row">
-        <label>款項狀態<input name="status" list="dlStatus" placeholder="例：已付款"></label>
+        <label title="付款進度">款項狀態（付款進度）<input name="status" list="dlStatus" placeholder="例：已付款"></label>
         <div class="pending-box" title="勾選後會統計在總覽的「待處理款項」，之後付款時可以核銷">
           <span class="lbl">待處理</span>
           <label class="chk"><input type="checkbox" id="ckUnpaid"> 未付款</label>
@@ -209,7 +209,7 @@
       <h3>記帳選項</h3>
       <div class="row"><label>幣別單位<input name="currency"></label>
         <label>預設銀行科目<select name="default_bank_account"></select></label></div>
-      <div class="row"><label class="grow">款項分類選項（逗號分隔）<input name="categories"></label></div>
+      <div class="row"><label class="grow">款項分類選項（逗號分隔，這筆錢的用途，例如一般支出、薪資；付款進度請放在下面的款項狀態）<input name="categories"></label></div>
       <div class="row"><label class="grow">款項狀態選項（逗號分隔）<input name="statuses"></label></div>
       <h3>預設科目</h3>
       <div class="row">
