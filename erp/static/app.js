@@ -321,6 +321,7 @@ async function renderOverview() {
       <td><span class="tag ${s.kind === '支出' ? 'out' : 'in'}">${s.kind}</span></td>
       <td class="num">${s.count}</td><td class="num">${fmt(s.amount)}</td></tr>`), { num: [2, 3] });
   bindDrill($('#ovCategory'), 5); bindDrill($('#ovStatus'), 4);
+  renderPending();
   $('#ovMonthly').innerHTML = table(['月份', '收入', '支出', '結餘'],
     o.monthly.map(m => `<tr><td>${m.month}</td><td class="num">${fmt(m.income)}</td><td class="num">${fmt(m.expense)}</td>
       <td class="num">${money(m.income - m.expense)}</td></tr>`), { num: [1, 2, 3] });
@@ -328,6 +329,37 @@ async function renderOverview() {
   $('#ovExpense').innerHTML = table(['科目', '金額', ''],
     o.expense_by_account.sort((a, b) => b.amount - a.amount).map(i => `<tr><td>${esc(i.name)}</td><td class="num">${fmt(i.amount)}</td>
       <td style="width:40%"><div class="bar" style="width:${(i.amount / max * 100).toFixed(1)}%"></div></td></tr>`), { num: [1] });
+}
+
+// 待處理款項：狀態含「未」= 未付款／未收款，含「待」= 需要核銷
+const isUnpaid = s => /未/.test(s || '');
+const isToSettle = s => !isUnpaid(s) && /待/.test(s || '');
+function renderPending() {
+  const sum = f => { const l = OV_ENTRIES.filter(e => f(e.status)); return { n: l.length, amt: l.reduce((s, e) => s + e.report_amount, 0) }; };
+  const u = sum(isUnpaid), t = sum(isToSettle);
+  $('#ovPending').innerHTML = `<div class="pchip warn" data-p="unpaid" title="點一下列出明細"><span>未付款／未收款</span><b>${fmt(u.amt)}</b><small>${u.n} 筆</small></div>
+    <div class="pchip" data-p="settle" title="點一下列出明細"><span>需要核銷</span><b>${fmt(t.amt)}</b><small>${t.n} 筆</small></div><div class="pdetail" hidden></div>`;
+  const box = $('#ovPending .pdetail');
+  $$('#ovPending .pchip').forEach(c => c.onclick = () => {
+    const open = !c.classList.contains('open');
+    $$('#ovPending .pchip').forEach(o => o.classList.toggle('open', o === c && open));
+    box.hidden = !open;
+    if (!open) return;
+    const f = c.dataset.p === 'unpaid' ? isUnpaid : isToSettle;
+    const list = OV_ENTRIES.filter(e => f(e.status)).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+    box.innerHTML = drillTable(list, '款項狀態', e => e.status);
+    bindEntryActions(box, list);
+  });
+}
+function drillTable(list, otherHead, other, emptyText = '未填') {
+  const rows = list.map(e => `<tr><td>#${e.id}</td><td class="nowrap">${e.date}</td>
+      <td>${esc(e.description || '')}${e.counterparty ? `<span class="hint">｜${esc(e.counterparty)}</span>` : ''}</td>
+      <td>${other(e) ? `<span class="tag ${/未|待/.test(other(e)) ? 'warn' : ''}">${esc(other(e))}</span>` : `<span class="hint">${emptyText}</span>`}</td>
+      <td class="num">${fmt(e.report_amount)}</td>
+      <td class="nowrap"><button class="ghost small" data-edit="${e.id}">編輯</button></td></tr>`);
+  const total = list.reduce((s, e) => s + e.report_amount, 0);
+  if (rows.length > 1) rows.push(`<tr class="total"><td colspan="4">合計 ${list.length} 筆</td><td class="num">${fmt(total)}</td><td></td></tr>`);
+  return table(['傳票', '日期', '摘要', otherHead, '金額', ''], rows, { num: [4] });
 }
 
 // 總覽表格點一列，就在下面展開屬於這一列的傳票
@@ -346,16 +378,9 @@ function bindDrill(box, cols) {
     const { drill, name, kind } = tr.dataset;
     const list = drillList(drill, name, kind).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
     const other = drill === 'status' ? (e => e.category) : (e => e.status);
-    const rows = list.map(e => `<tr><td>#${e.id}</td><td>${e.date}</td>
-      <td>${esc(e.description || '')}${e.counterparty ? `<span class="hint">｜${esc(e.counterparty)}</span>` : ''}</td>
-      <td>${other(e) ? `<span class="tag ${/未|待/.test(other(e)) ? 'warn' : ''}">${esc(other(e))}</span>` : ''}</td>
-      <td class="num">${fmt(e.report_amount)}</td>
-      <td><button class="ghost small" data-edit="${e.id}">編輯</button></td></tr>`);
-    const total = list.reduce((s, e) => s + e.report_amount, 0);
-    if (rows.length > 1) rows.push(`<tr class="total"><td colspan="4">合計 ${list.length} 筆</td><td class="num">${fmt(total)}</td><td></td></tr>`);
     const d = document.createElement('tr');
     d.className = 'drill-detail';
-    d.innerHTML = `<td colspan="${cols}">${table(['傳票', '日期', '摘要', drill === 'status' ? '款項分類' : '款項狀態', '金額', ''], rows, { num: [4] })}</td>`;
+    d.innerHTML = `<td colspan="${cols}">${drillTable(list, drill === 'status' ? '款項分類' : '款項狀態', other, drill === 'status' ? '未分類' : '未填')}</td>`;
     tr.after(d); tr.classList.add('open');
     bindEntryActions(d, list);
   });
@@ -485,6 +510,21 @@ function updatePreview(withSettle = true) {
     : '<span class="hint">輸入金額後會顯示借貸分錄預覽</span>';
 }
 
+// 「待處理」勾選框和款項狀態欄互相同步
+function syncPendingChecks() {
+  const s = $('#entryForm').status.value;
+  $('#ckUnpaid').checked = isUnpaid(s); $('#ckSettle').checked = isToSettle(s);
+}
+function bindPendingChecks() {
+  const f = $('#entryForm');
+  f.status.addEventListener('input', syncPendingChecks);
+  $('#ckUnpaid').onchange = e => { f.status.value = e.target.checked ? (MODE === 'income' ? '未收款' : '未付款') : ''; syncPendingChecks(); };
+  $('#ckSettle').onchange = e => {
+    const adv = buildLines().some(l => l.credit && l.account_code === SETTINGS.acct_advance);
+    f.status.value = e.target.checked ? (adv ? '已代墊／返還待確認' : '付款／核銷待確認') : ''; syncPendingChecks();
+  };
+}
+
 function resetForm(keepDate) {
   const f = $('#entryForm'), d = f.date.value;
   f.reset(); f.id.value = ''; f.quantity.value = 1;
@@ -493,6 +533,7 @@ function resetForm(keepDate) {
   $('#lineRows').innerHTML = '';
   $('#btnSave').textContent = '儲存分錄（⌘/Ctrl+Enter）';
   setMode(MODE, MODE !== 'custom' ? { main: '' } : undefined);
+  syncPendingChecks();
 }
 
 async function saveEntry(ev) {
@@ -534,6 +575,7 @@ function editEntry(e) {
   $('#lineRows').innerHTML = '';
   e.lines.forEach(addLine);
   ['id', 'date', 'category', 'counterparty', 'description', 'status', 'note'].forEach(k => f[k].value = e[k] ?? '');
+  syncPendingChecks();
   $('#btnSave').textContent = `更新分錄 #${e.id}`;
   updatePreview();
   window.scrollTo(0, 0);
@@ -806,6 +848,7 @@ async function startApp() {
   if (saved) { $('#pStart').value = saved[0]; $('#pEnd').value = saved[1]; }
   else { const y = new Date().getFullYear(); $('#pStart').value = `${y}-01-01`; $('#pEnd').value = `${y}-12-31`; }
 
+  bindPendingChecks();
   $$('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
   $$('[data-range]').forEach(b => b.onclick = () => setRange(b.dataset.range));
   ['#pStart', '#pEnd'].forEach(s => $(s).addEventListener('change', () => {
@@ -835,7 +878,7 @@ async function startApp() {
   bindCalc(f.amount, updatePreview); bindCalc(f.unit_price, calc); bindCalc(f.quantity, calc);
   f.other.addEventListener('acctchange', () => {
     const a = ACCT_BY[acctVal(f.other)];
-    if (MODE === 'expense' && a && !f.status.value) f.status.value = a.type === 'liability' ? (a.code === SETTINGS.acct_advance ? '已代墊／返還待確認' : '未付款') : '已付款';
+    if (MODE === 'expense' && a && !f.status.value) { f.status.value = a.type === 'liability' ? (a.code === SETTINGS.acct_advance ? '已代墊／返還待確認' : '未付款') : '已付款'; syncPendingChecks(); }
   });
   $('#addLine').onclick = () => addLine();
   $('#btnReset').onclick = () => resetForm();

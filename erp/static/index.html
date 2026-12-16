@@ -46,7 +46,7 @@
   <div class="kpis" id="kpis"></div>
   <div class="grid2">
     <div class="card"><h3>款項分類彙總</h3><div id="ovCategory"></div></div>
-    <div class="card"><h3>款項狀態</h3><div id="ovStatus"></div></div>
+    <div class="card"><h3>款項狀態</h3><div id="ovPending" class="pending-sum"></div><div id="ovStatus"></div></div>
     <div class="card"><h3>每月收支</h3><div id="ovMonthly"></div></div>
     <div class="card"><h3>費用科目排行</h3><div id="ovExpense"></div></div>
   </div>
@@ -87,6 +87,11 @@
       </div>
       <div class="row">
         <label>款項狀態<input name="status" list="dlStatus" placeholder="例：已付款"></label>
+        <div class="pending-box" title="勾選後會統計在總覽的「待處理款項」，之後付款時可以核銷">
+          <span class="lbl">待處理</span>
+          <label class="chk"><input type="checkbox" id="ckUnpaid"> 未付款</label>
+          <label class="chk"><input type="checkbox" id="ckSettle"> 需要核銷</label>
+        </div>
         <label class="grow">憑證／備註<input name="note" placeholder="例：發票 AB12345678（在這欄按 Enter 直接儲存）"></label>
       </div>
       <div class="preview" id="preview"></div>
