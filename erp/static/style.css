@@ -53,6 +53,14 @@ td.indent { padding-left: 28px; }
 .neg { color: var(--red); }
 .tag { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; background: var(--sub); color: var(--navy); }
 .tag.out { background: #fdecea; color: var(--red); } .tag.in { background: #e8f6ee; color: var(--green); }
+tr.drill { cursor: pointer; }
+tr.drill:hover td { background: #fff7e0 !important; }
+tr.drill .caret { display: inline-block; width: 1.1em; color: #8a9aa6; transition: transform .15s; }
+tr.drill.open .caret { transform: rotate(90deg); }
+tr.drill.open td { background: #fff7e0 !important; font-weight: 600; }
+tr.drill-detail > td { background: #fbfcfd !important; padding: 4px 8px 12px 24px; }
+tr.drill-detail table { font-size: 13px; border-left: 3px solid #f0c987; }
+tr.drill-detail table th { background: #eef2f5; color: var(--navy); }
 .tag.warn { background: var(--alert); color: #8a4b08; }
 .lines td { background: #fff !important; } .lines select { width: 100%; } .lines input { width: 120px; }
 .preview { background: var(--zebra); border-radius: 6px; padding: 8px 12px; margin: 6px 0 12px; font-size: 13px; }

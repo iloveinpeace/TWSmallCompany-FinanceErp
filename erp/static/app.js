@@ -304,21 +304,23 @@ async function refresh() {
 
 // ------------------------------------------------------------ 總覽
 async function renderOverview() {
-  const o = await api('reports/overview?' + period());
+  const [o, ents] = await Promise.all([api('reports/overview?' + period()), api('entries?' + period())]);
+  OV_ENTRIES = ents.filter(e => e.kind === '支出' || e.kind === '收入');
   const k = (l, v, cls = '') => `<div class="kpi ${cls}"><div class="l">${l}</div><div class="v">${fmt(v)}</div></div>`;
   $('#kpis').innerHTML = k('本期收入', o.total_revenue) + k('本期支出', o.total_expense) +
     k('本期損益', o.net_income, o.net_income < 0 ? 'neg' : 'pos') + k('現金及銀行存款', o.cash, o.cash < 0 ? 'neg' : '') +
     k('應付款項', o.payable) + k('應收款項', o.receivable);
   const totalExp = o.by_category.filter(g => g.kind === '支出').reduce((s, g) => s + g.amount, 0);
   $('#ovCategory').innerHTML = table(['款項分類', '收支', '筆數', '列報金額', '狀態'],
-    o.by_category.map(g => `<tr><td>${esc(g.name)}</td><td><span class="tag ${g.kind === '支出' ? 'out' : 'in'}">${g.kind}</span></td>
+    o.by_category.map(g => `<tr class="drill" data-drill="cat" data-name="${esc(g.name)}" data-kind="${g.kind}" title="點一下列出這些傳票"><td><span class="caret">▸</span>${esc(g.name)}</td><td><span class="tag ${g.kind === '支出' ? 'out' : 'in'}">${g.kind}</span></td>
       <td class="num">${g.count}</td><td class="num">${fmt(g.amount)}</td><td>${esc(g.statuses)}</td></tr>`)
       .concat(o.by_category.length ? [`<tr class="grand"><td>累計支出</td><td></td><td></td><td class="num">${fmt(totalExp)}</td><td></td></tr>`] : []),
     { num: [2, 3] });
   $('#ovStatus').innerHTML = table(['款項狀態', '收支', '筆數', '金額'],
-    o.by_status.map(s => `<tr><td>${/未|待/.test(s.name) ? `<span class="tag warn">${esc(s.name)}</span>` : esc(s.name)}</td>
+    o.by_status.map(s => `<tr class="drill" data-drill="status" data-name="${esc(s.name)}" data-kind="${s.kind}" title="點一下列出這些傳票"><td><span class="caret">▸</span>${/未|待/.test(s.name) ? `<span class="tag warn">${esc(s.name)}</span>` : esc(s.name)}</td>
       <td><span class="tag ${s.kind === '支出' ? 'out' : 'in'}">${s.kind}</span></td>
       <td class="num">${s.count}</td><td class="num">${fmt(s.amount)}</td></tr>`), { num: [2, 3] });
+  bindDrill($('#ovCategory'), 5); bindDrill($('#ovStatus'), 4);
   $('#ovMonthly').innerHTML = table(['月份', '收入', '支出', '結餘'],
     o.monthly.map(m => `<tr><td>${m.month}</td><td class="num">${fmt(m.income)}</td><td class="num">${fmt(m.expense)}</td>
       <td class="num">${money(m.income - m.expense)}</td></tr>`), { num: [1, 2, 3] });
@@ -326,6 +328,37 @@ async function renderOverview() {
   $('#ovExpense').innerHTML = table(['科目', '金額', ''],
     o.expense_by_account.sort((a, b) => b.amount - a.amount).map(i => `<tr><td>${esc(i.name)}</td><td class="num">${fmt(i.amount)}</td>
       <td style="width:40%"><div class="bar" style="width:${(i.amount / max * 100).toFixed(1)}%"></div></td></tr>`), { num: [1] });
+}
+
+// 總覽表格點一列，就在下面展開屬於這一列的傳票
+let OV_ENTRIES = [];
+function drillList(type, name, kind) {
+  return OV_ENTRIES.filter(e => e.kind === kind &&
+    (type === 'status' ? (e.status || '（未填）') === name : (e.category || '未分類' + e.kind) === name));
+}
+function bindDrill(box, cols) {
+  $$('tr.drill', box).forEach(tr => tr.onclick = ev => {
+    if (ev.target.closest('button')) return;
+    const next = tr.nextElementSibling;
+    if (next && next.classList.contains('drill-detail')) {
+      next.remove(); tr.classList.remove('open'); return;
+    }
+    const { drill, name, kind } = tr.dataset;
+    const list = drillList(drill, name, kind).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+    const other = drill === 'status' ? (e => e.category) : (e => e.status);
+    const rows = list.map(e => `<tr><td>#${e.id}</td><td>${e.date}</td>
+      <td>${esc(e.description || '')}${e.counterparty ? `<span class="hint">｜${esc(e.counterparty)}</span>` : ''}</td>
+      <td>${other(e) ? `<span class="tag ${/未|待/.test(other(e)) ? 'warn' : ''}">${esc(other(e))}</span>` : ''}</td>
+      <td class="num">${fmt(e.report_amount)}</td>
+      <td><button class="ghost small" data-edit="${e.id}">編輯</button></td></tr>`);
+    const total = list.reduce((s, e) => s + e.report_amount, 0);
+    if (rows.length > 1) rows.push(`<tr class="total"><td colspan="4">合計 ${list.length} 筆</td><td class="num">${fmt(total)}</td><td></td></tr>`);
+    const d = document.createElement('tr');
+    d.className = 'drill-detail';
+    d.innerHTML = `<td colspan="${cols}">${table(['傳票', '日期', '摘要', drill === 'status' ? '款項分類' : '款項狀態', '金額', ''], rows, { num: [4] })}</td>`;
+    tr.after(d); tr.classList.add('open');
+    bindEntryActions(d, list);
+  });
 }
 
 // ------------------------------------------------------------ 快速記帳
