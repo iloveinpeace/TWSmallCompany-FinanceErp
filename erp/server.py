@@ -8,6 +8,7 @@ import os
 import shutil
 import sqlite3
 import threading
+import time
 import traceback
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,6 +20,7 @@ STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 LOCK = threading.RLock()
 CONN = None
 WORKER = None
+SYNCER = None
 STARTUP_MSG = []
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 COOKIE = "erp_session"
@@ -26,7 +28,9 @@ ALLOWED_HOSTS: set[str] = set()   # run() 設定；空集合＝不檢查（綁�
 
 # 權限：不在這裡的 API，唯讀只能 GET，記帳和管理員都可以寫
 ADMIN_ONLY = {("users", None), ("settings", "PUT"), ("accounts/import", None), ("sync/config", None),
-              ("sync/pull", None)}
+              ("sync/force", None)}
+# 唯讀帳號、唯讀電腦也可以呼叫的 POST（不會修改公司資料）
+NOT_A_WRITE = {"sync/now", "app/quit"}
 
 
 def _q(qs, k, default=None):
@@ -112,7 +116,7 @@ class Handler(BaseHTTPRequestHandler):
             if not user or not user["active"]:
                 return self._json({"error": "請先登入", "login": True}, 401)
             key = "/".join(parts[:2])
-            write = method != "GET"
+            write = method != "GET" and key not in NOT_A_WRITE
             if (r, None) in ADMIN_ONLY or (key, None) in ADMIN_ONLY or (r, method) in ADMIN_ONLY:
                 if user["role"] != "admin":
                     return self._json({"error": "只有管理員可以做這件事"}, 403)
@@ -122,10 +126,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "這台電腦是「檢視端」，只能查看資料，不能修改。"}, 403)
             self.user = user
             with LOCK:
-                res = self._api(method, parts, qs)
-            if write and r not in ("sync", "users") and WORKER:
-                WORKER.mark_dirty()
-            return res
+                if write and r != "sync" and SYNCER:
+                    SYNCER.mark_dirty()     # 回應送出前就標記，避免前端馬上按同步時漏掉這筆修改
+                return self._api(method, parts, qs)
         except ValueError as e:
             self._json({"error": str(e)}, 400)
         except Exception as e:  # noqa
@@ -165,8 +168,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"error": "請先登入", "login": True}, 401)
                 b = self._body()
                 auth.change_own_password(c, uid, b.get("old", ""), b.get("new", ""))
-                if WORKER:
-                    WORKER.mark_dirty()
+                if SYNCER:
+                    SYNCER.mark_dirty()
                 return self._json({"ok": True})
         if r == "setup":
             if sub == "status":
@@ -226,11 +229,9 @@ class Handler(BaseHTTPRequestHandler):
                 b = self._body()
                 auth.create_user(c, b.get("username", ""), b.get("password", ""), b.get("role", "viewer"),
                                  b.get("display_name", ""))
-                WORKER and WORKER.mark_dirty()
                 return self._json({"users": auth.list_users(c), "roles": auth.ROLES})
             if m == "PUT" and len(p) == 2:
                 auth.update_user(c, int(p[1]), self._body())
-                WORKER and WORKER.mark_dirty()
                 return self._json({"users": auth.list_users(c), "roles": auth.ROLES})
         if r == "accounts":
             if len(p) > 1 and p[1] == "usage":
@@ -302,34 +303,46 @@ class Handler(BaseHTTPRequestHandler):
         if r == "export" and len(p) > 1 and p[1] == "trial":
             data = excel_export.trial_balance_xlsx(c, start, end, _q(qs, "level", "detail"))
             return self._file(data, f"{db.get_settings(c).get('company_name','公司')}_科目餘額表_{_dt.date.today():%Y%m%d}.xlsx")
+        if r == "app" and len(p) > 1 and p[1] == "quit" and m == "POST":
+            threading.Thread(target=_quit, daemon=True).start()
+            return self._json({"ok": True})
         if r == "sync":
             sub = p[1] if len(p) > 1 else "status"
+            SYNCER.user = self.user["username"]
             if sub == "config" and m == "POST":
                 b = self._body()
                 cfg = sync.load_config()
                 role = b.get("role", "off")
                 if role not in ("off", "editor", "viewer"):
                     raise ValueError("角色只能是 off／editor／viewer")
-                d = (b.get("cloud_dir") or "").strip()
-                if role != "off" and not os.path.isdir(os.path.expanduser(d)):
+                d = os.path.expanduser((b.get("cloud_dir") or "").strip())
+                if role != "off" and not os.path.isdir(d):
                     raise ValueError(f"找不到這個資料夾：{d}")
-                cfg.update(role=role, cloud_dir=os.path.expanduser(d) if d else "", last_error="")
+                changed_dir = d != cfg.get("cloud_dir")
+                if cfg.get("role") != "off" and role == "off":
+                    sync.heartbeat(cfg, leaving=True)
+                cfg.update(role=role, cloud_dir=d, last_error="", conflicts=[],
+                           device_name=(b.get("device_name") or cfg.get("device_name") or "").strip()[:40])
+                if changed_dir:
+                    # 換了資料夾：以前的同步紀錄不算數；可以記帳的電腦把本機資料當成新修改，跟雲端合併
+                    cfg.update(last_rev=0, last_sync_version="", dirty=role == "editor")
+                    try:
+                        os.remove(sync.base_path(db.DB_PATH))
+                    except OSError:
+                        pass
                 sync.save_config(cfg)
-                if role == "editor" and not sync.cloud_meta(cfg):
-                    sync.push(cfg, c)
-                elif role == "viewer" and sync.cloud_meta(cfg):
-                    _reopen(lambda: sync.pull(cfg, db.DB_PATH))
-            elif sub == "push" and m == "POST":
-                cfg = sync.load_config()
-                if cfg.get("role") != "editor":
-                    raise ValueError("只有「編輯端」可以上傳")
-                sync.push(cfg, c)
-                if WORKER:
-                    WORKER.dirty_at = 0.0
-            elif sub == "pull" and m == "POST":
-                cfg = sync.load_config()
-                _reopen(lambda: sync.pull(cfg, db.DB_PATH))
-            st = sync.status(WORKER)
+                if role != "off":
+                    return self._json(SYNCER.sync())
+            elif sub == "now" and m == "POST":
+                return self._json(SYNCER.sync(choices=self._body().get("choices")))
+            elif sub == "force" and m == "POST":
+                mode = self._body().get("mode")
+                if mode not in ("push", "pull"):
+                    raise ValueError("mode 只能是 push 或 pull")
+                if mode == "push" and sync.load_config().get("role") != "editor":
+                    raise ValueError("只有可以記帳的電腦能上傳")
+                return self._json(SYNCER.sync(mode=mode))
+            st = SYNCER.status()
             st["startup_message"] = " ".join(STARTUP_MSG)
             return self._json(st)
         if r == "export":
@@ -409,11 +422,13 @@ def _join(b: dict) -> None:
     if not d or not os.path.isdir(d):
         raise ValueError(f"找不到這個資料夾：{d}")
     cfg = sync.load_config()
-    cfg.update(role=role, cloud_dir=d, last_error="")
+    cfg.update(role=role, cloud_dir=d, last_error="", last_rev=0, last_sync_version="", dirty=False, conflicts=[])
     if not sync.cloud_meta(cfg):
         raise ValueError("這個資料夾裡沒有公司資料（找不到 erp.db 和 erp-sync.json），請確認選的是第一台電腦設定的那個資料夾")
     sync.save_config(cfg)
-    _reopen(lambda: sync.pull(cfg, db.DB_PATH))
+    st = SYNCER.sync(mode="pull")
+    if st["state"] == "error":
+        raise ValueError(st["message"])
 
 
 def _open():
@@ -437,16 +452,28 @@ def _reopen(action):
             _open()
 
 
+def _quit():
+    """「關閉 ERP」按鈕：先把還沒上傳的修改同步出去，再結束程式。"""
+    time.sleep(0.3)
+    try:
+        WORKER.flush()
+    finally:
+        print("已關閉。")
+        os._exit(0)
+
+
 def run(host="127.0.0.1", port=8765, open_browser=True):
-    global WORKER
+    global WORKER, SYNCER
     if host in ("127.0.0.1", "localhost"):
         ALLOWED_HOSTS.update({f"127.0.0.1:{port}", f"localhost:{port}"})
-    msg = sync.startup(db.DB_PATH)
-    if msg:
-        STARTUP_MSG.append(msg)
-        print(msg)
     _open()
-    WORKER = sync.Worker(lambda: CONN, _reopen, LOCK, db.DB_PATH)
+    SYNCER = sync.Syncer(lambda: CONN, _reopen, LOCK, db.DB_PATH)
+    if sync.load_config().get("role") != "off":
+        st = SYNCER.sync()          # 啟動時先同步一次
+        if st.get("message"):
+            STARTUP_MSG.append(st["message"])
+            print("雲端同步：" + st["message"])
+    WORKER = sync.Worker(SYNCER)
     import signal
 
     def _bye(*_):
@@ -457,14 +484,15 @@ def run(host="127.0.0.1", port=8765, open_browser=True):
             signal.signal(sig, _bye)
     srv = ThreadingHTTPServer((host, port), Handler)
     url = f"http://{host}:{port}/"
-    print(f"簡易會計 ERP {__version__} 已啟動：{url}")
+    print(f"台灣小公司財務 ERP {__version__} 已啟動：{url}")
     print(f"資料庫位置：{db.DB_PATH}")
-    print("按 Ctrl+C 結束。")
+    print("要結束請在網頁右上角按「關閉 ERP」，或在這個視窗按 Ctrl+C（都會先把修改上傳到雲端）。")
     if open_browser:
         import webbrowser
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
+        print("\n正在結束…")
         WORKER.flush()
-        print("\n已結束。")
+        print("已結束。")

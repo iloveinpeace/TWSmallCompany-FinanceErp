@@ -19,9 +19,13 @@
     <button class="ghost" data-range="all">全部</button>
     <button id="btnExport" class="primary">⬇ 匯出 Excel</button>
   </div>
-  <div class="me"><span id="meName"></span>
+  <div class="me">
+    <span id="syncPill" class="pill" hidden></span>
+    <button class="ghost small" id="btnSyncNow" hidden>⟳ 立即同步</button>
+    <span id="meName"></span>
     <button class="ghost small" id="btnPassword">修改密碼</button>
-    <button class="ghost small" id="btnLogout">登出</button></div>
+    <button class="ghost small" id="btnLogout">登出</button>
+    <button class="ghost small" id="btnQuit" title="先把修改上傳到雲端，再結束程式">關閉 ERP</button></div>
 </header>
 
 <nav class="tabs">
@@ -239,17 +243,20 @@
   </div>
   <div class="card admin-only" id="syncCard">
     <h3>雲端同步（讓其他電腦一起用）</h3>
-    <p class="hint">把資料庫同步到雲端硬碟資料夾（Google Drive、Dropbox、OneDrive、iCloud Drive 都可以）。<b>編輯端</b>每次修改後幾秒內自動上傳；<b>檢視端</b>啟動時自動下載、每分鐘檢查新版本，只能看不能改。目前同一時間只能有一台電腦設成編輯端（之後的版本會支援多台同時記帳）。別台電腦安裝後，在第一次啟動畫面選「加入既有公司」並選同一個資料夾。</p>
+    <p class="hint">像聊天軟體的備份一樣：每台電腦平常用自己的資料，程式在背景跟雲端硬碟資料夾（Google Drive、Dropbox、OneDrive、iCloud Drive 都可以）同步。修改後 30 秒自動上傳、每 2 分鐘檢查別台的修改、關閉時自動上傳，畫面上方也有「立即同步」按鈕。兩台電腦都改過時會逐筆合併，只有同一筆兩邊改得不一樣，才會請你選要保留哪一邊。</p>
     <div class="row">
-      <label>這台電腦的角色<select id="syncRole"><option value="off">不同步</option><option value="editor">編輯端（上傳）</option><option value="viewer">檢視端（唯讀，下載）</option></select></label>
+      <label>這台電腦<select id="syncRole"><option value="off">不同步</option><option value="editor">可以記帳（自動上傳和下載）</option><option value="viewer">只看資料（只下載，不能修改）</option></select></label>
+      <label>電腦名稱<input id="syncDevice" maxlength="40" placeholder="例：高雄辦公室"></label>
       <label class="grow">雲端資料夾路徑<input id="syncDir" list="dlCloud" placeholder="例：/Users/你/Library/CloudStorage/GoogleDrive-…/我的雲端硬碟/公司ERP"></label>
-      <button class="primary" id="btnSyncSave">儲存</button>
-    </div>
-    <div class="row">
-      <button class="ghost" id="btnSyncPush">立即上傳</button>
-      <button class="ghost" id="btnSyncPull">從雲端重新下載</button>
+      <button class="primary" id="btnSyncSave">儲存並同步</button>
     </div>
     <div id="syncStatus" class="hint"></div>
+    <details class="hint"><summary>進階：強制上傳／強制下載</summary>
+      <p>一般不需要。強制上傳會用這台電腦的資料覆蓋雲端；強制下載會用雲端的資料覆蓋這台電腦。被覆蓋的那份都會先備份到 <code>data/backups/</code>。</p>
+      <button class="ghost" id="btnSyncPush">強制上傳</button>
+      <button class="ghost" id="btnSyncPull">強制下載</button>
+    </details>
+    <p class="hint">別台電腦安裝後，在第一次啟動畫面選「加入既有公司」並選同一個資料夾。</p>
   </div>
 </section>
 </main>

@@ -171,7 +171,7 @@ async function showJoin() {
       <label>雲端資料夾路徑 *<input name="cloud_dir" list="gCloud" required placeholder="例：/Users/你/Library/CloudStorage/GoogleDrive-…/我的雲端硬碟/公司ERP"></label>
       <datalist id="gCloud">${s.candidates.map(c => `<option value="${gEsc(c)}">`).join('')}</datalist>
       ${s.candidates.length ? '' : '<p class="hint">這台電腦還沒找到雲端硬碟資料夾，請先安裝雲端硬碟程式。</p>'}
-      <label>這台電腦的角色<select name="role"><option value="editor">可以記帳（修改後自動上傳）</option><option value="viewer">只看資料（唯讀，自動下載）</option></select></label>
+      <label>這台電腦的角色<select name="role"><option value="editor">可以記帳（自動上傳和下載）</option><option value="viewer">只看資料（唯讀，自動下載）</option></select></label>
       <p class="gmsg err"></p>
       <div class="row">${backBtn}<button type="submit" class="primary">下載公司資料</button></div>
     </form>`);

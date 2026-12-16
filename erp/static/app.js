@@ -200,21 +200,71 @@ async function loadMeta() {
 }
 
 function renderBanner() {
-  const b = $('#banner'), parts = [];
-  document.body.classList.toggle('readonly', !!SYNC.readonly);
-  if (SYNC.readonly) {
-    const c = SYNC.cloud;
-    parts.push(`👀 檢視模式（唯讀）｜資料時間：${c ? esc(c.updated_at.replace('T', ' ')) + '（' + esc(c.host) + ' 上傳）' : '尚未下載'}　<button class="ghost small" id="bnPull">重新下載</button>`);
-  }
-  if (SYNC.startup_message) parts.push(esc(SYNC.startup_message));
-  if (SYNC.last_error) parts.push('⚠ ' + esc(SYNC.last_error));
-  if (SYNC.message && SYNC.message !== SYNC.last_error) parts.push('⚠ ' + esc(SYNC.message));
+  const b = $('#banner'), parts = [], s = SYNC;
+  document.body.classList.toggle('readonly', !!s.readonly);
+  if (s.readonly) parts.push('👀 這台電腦設定為「只看資料」，不能修改。');
+  if (s.startup_message && !s._shownStartup) parts.push(esc(s.startup_message));
+  if ((s.conflicts || []).length) parts.push(`⚠ ${esc(s.message || '有資料兩邊都改過')}　<button class="ghost small" id="bnConflict">選擇要保留的版本</button>`);
+  else if (s.state === 'error') parts.push('⚠ ' + esc(s.message || s.last_error));
+  if ((s.others || []).length) parts.push('👥 ' + s.others.map(o => `${esc(o.user || '有人')} 正在「${esc(o.device_name)}」使用`).join('、') + '。兩邊都可以記帳，同步時會自動合併。');
   b.hidden = !parts.length; b.innerHTML = parts.join('<br>');
-  $('#bnPull')?.addEventListener('click', pullCloud);
+  $('#bnConflict')?.addEventListener('click', showConflicts);
+  renderSyncPill();
 }
-async function pullCloud() {
-  try { SYNC = await api('sync/pull', { method: 'POST' }); toast('已下載最新資料'); await loadMeta(); refresh(); }
-  catch (e) { toast('下載失敗：' + e.message); }
+function renderSyncPill() {
+  const s = SYNC, pill = $('#syncPill'), btn = $('#btnSyncNow');
+  const on = s.role && s.role !== 'off';
+  pill.hidden = btn.hidden = !on;
+  if (!on) return;
+  const t = (s.last_sync || '').replace('T', ' ').slice(5, 16);
+  let txt, cls = '';
+  if ((s.conflicts || []).length) { txt = '⚠ 需要選擇版本'; cls = 'warn'; }
+  else if (s.state === 'syncing') txt = '⟳ 同步中…';
+  else if (s.state === 'error') { txt = '⚠ 同步失敗'; cls = 'warn'; }
+  else if (s.dirty) txt = '☁ 有修改待上傳';
+  else if (s.cloud_newer) txt = '☁ 雲端有新資料';
+  else txt = `☁ 已同步 ${t}`;
+  pill.textContent = txt; pill.className = 'pill ' + cls;
+  pill.title = [s.message, s.cloud ? `雲端第 ${s.cloud.rev || '?'} 版：${s.cloud.host} ${(s.cloud.updated_at || '').replace('T', ' ')}` : ''].filter(Boolean).join('\n');
+}
+async function syncNow(choices, mode) {
+  const btn = $('#btnSyncNow'); btn.disabled = true; SYNC.state = 'syncing'; renderSyncPill();
+  try {
+    const before = SYNC.data_rev;
+    SYNC = mode ? await api('sync/force', { method: 'POST', body: { mode } })
+                : await api('sync/now', { method: 'POST', body: choices ? { choices } : {} });
+    if ((SYNC.conflicts || []).length) showConflicts();
+    else toast(SYNC.message || '已同步');
+    if (SYNC.data_rev !== before) { await loadMeta(); refresh(); }
+    renderBanner(); if (current() === 'settings') renderSync();
+  } catch (e) { toast('同步失敗：' + e.message); }
+  finally { btn.disabled = false; }
+}
+function showConflicts() {
+  const list = SYNC.conflicts || [];
+  if (!list.length) return;
+  $('#modalBody').innerHTML = `<h3>兩台電腦改到同一筆資料</h3>
+    <p class="hint">其他修改都已經可以自動合併，只有下面 ${list.length} 筆需要你決定。沒選的那一邊會被取代，但合併前這台電腦的資料會先備份到 <code>data/backups/</code>。</p>
+    <div class="row"><button class="ghost small" id="cfAllL">全部用這台電腦的</button><button class="ghost small" id="cfAllC">全部用雲端的</button></div>
+    <table class="tbl"><thead><tr><th>類別</th><th>這台電腦</th><th>雲端（別台電腦）</th></tr></thead><tbody>
+    ${list.map((c, i) => `<tr><td>${esc(c.label)}</td>
+      <td><label class="check"><input type="radio" name="cf${i}" value="local"> ${esc(c.local)}</label></td>
+      <td><label class="check"><input type="radio" name="cf${i}" value="cloud" checked> ${esc(c.cloud)}</label></td></tr>`).join('')}
+    </tbody></table>
+    <div class="row" style="margin-top:12px"><button class="primary" id="cfGo">合併並上傳</button></div>`;
+  $('#modal').hidden = false;
+  const all = v => list.forEach((_, i) => { $(`[name=cf${i}][value=${v}]`).checked = true; });
+  $('#cfAllL').onclick = () => all('local'); $('#cfAllC').onclick = () => all('cloud');
+  $('#cfGo').onclick = async () => {
+    const choices = Object.fromEntries(list.map((c, i) => [c.id, $(`[name=cf${i}]:checked`).value]));
+    $('#modal').hidden = true;
+    await syncNow(choices);
+  };
+}
+async function quitApp() {
+  if (!confirm('關閉 ERP？有還沒上傳的修改會先上傳到雲端。')) return;
+  await api('app/quit', { method: 'POST' }).catch(() => {});
+  document.body.innerHTML = '<div class="gate"><div class="gate-box"><h2>ERP 已關閉</h2><p>修改都已經上傳。可以關掉這個分頁了，下次點兩下 start.command（Windows 是 start.bat）重新開啟。</p></div></div>';
 }
 
 function setRange(r) {
@@ -687,17 +737,20 @@ function renderSync() {
   const s = SYNC;
   $('#syncRole').value = s.role || 'off';
   $('#syncDir').value = s.cloud_dir || '';
+  $('#syncDevice').value = s.device_name || '';
   $('#dlCloud').innerHTML = (s.candidates || []).map(c => `<option value="${esc(c)}">`).join('');
   const c = s.cloud;
   $('#syncStatus').innerHTML = [
-    `這台電腦：${esc(s.host)}`,
-    c ? `雲端版本：${esc(c.updated_at.replace('T', ' '))}（${esc(c.host)} 上傳）` : '雲端資料夾裡還沒有資料',
-    s.last_sync ? `本機上次同步：${esc(s.last_sync.replace('T', ' '))}` : '',
-    s.pending_upload ? '有修改等待上傳…' : '',
-    !(s.candidates || []).length ? '這台電腦還沒找到雲端硬碟資料夾（請先安裝並登入 Google Drive 電腦版等）' : '',
-    s.last_error ? `<span class="err">⚠ ${esc(s.last_error)}</span>` : '',
+    `這台電腦：${esc(s.device_name || s.host)}`,
+    c ? `雲端第 ${esc(c.rev || '?')} 版：${esc((c.updated_at || '').replace('T', ' '))}（${esc(c.host)}${c.user ? '，' + esc(c.user) : ''} 上傳）` : (s.role !== 'off' ? '雲端資料夾裡還沒有資料' : ''),
+    s.last_sync ? `這台上次同步：${esc(s.last_sync.replace('T', ' '))}` : '',
+    s.dirty ? '有修改等待上傳（停止修改 30 秒後自動上傳）' : '',
+    (s.others || []).length ? '正在使用中的其他電腦：' + s.others.map(o => `${esc(o.device_name)}（${esc(o.user || '')}）`).join('、') : '',
+    !s.cloud_dir && !(s.candidates || []).length ? '這台電腦還沒找到雲端硬碟資料夾（請先安裝並登入 Google Drive 電腦版等）' : '',
+    s.message ? esc(s.message) : '',
   ].filter(Boolean).join('<br>');
   $('#btnSyncPush').disabled = s.role !== 'editor';
+  $('#btnSyncPull').disabled = !s.cloud;
 }
 
 // ------------------------------------------------------------ 事件（登入成功後由 gate.js 呼叫）
@@ -761,12 +814,28 @@ async function startApp() {
     } catch (e) { $('#chartMsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
   };
   $('#btnSyncSave').onclick = async () => {
-    try { SYNC = await api('sync/config', { method: 'POST', body: { role: $('#syncRole').value, cloud_dir: $('#syncDir').value } }); toast('同步設定已儲存'); await loadMeta(); renderSync(); }
-    catch (e) { toast(e.message); }
+    const btn = $('#btnSyncSave'); btn.disabled = true;
+    try {
+      SYNC = await api('sync/config', { method: 'POST', body: { role: $('#syncRole').value, cloud_dir: $('#syncDir').value, device_name: $('#syncDevice').value } });
+      toast(SYNC.message || '同步設定已儲存');
+      if ((SYNC.conflicts || []).length) showConflicts();
+      await loadMeta(); refresh();
+    } catch (e) { toast(e.message); }
+    finally { btn.disabled = false; }
   };
-  $('#btnSyncPush').onclick = async () => { try { SYNC = await api('sync/push', { method: 'POST' }); toast('已上傳到雲端'); renderSync(); } catch (e) { toast(e.message); } };
-  $('#btnSyncPull').onclick = async () => { if (confirm('用雲端的資料覆蓋這台電腦的資料？（覆蓋前會自動備份）')) { await pullCloud(); renderSync(); } };
-  setInterval(async () => { try { const s = await api('sync/status'); const changed = s.last_sync_version !== SYNC.last_sync_version; SYNC = s; renderBanner(); if (changed && s.readonly) { await loadMeta(); refresh(); } } catch {} }, 30000);
+  $('#btnSyncPush').onclick = () => { if (confirm('用這台電腦的資料覆蓋雲端？雲端原本那份會先備份到這台電腦的 data/backups/。')) syncNow(null, 'push'); };
+  $('#btnSyncPull').onclick = () => { if (confirm('用雲端的資料覆蓋這台電腦？（覆蓋前會自動備份）')) syncNow(null, 'pull'); };
+  $('#btnSyncNow').onclick = () => syncNow();
+  $('#btnQuit').onclick = quitApp;
+  setInterval(async () => {
+    try {
+      const s = await api('sync/status');
+      const reload = s.data_rev !== SYNC.data_rev;
+      s._shownStartup = true; SYNC = s; renderBanner();
+      if (reload) { toast(s.message || '已載入別台電腦的修改'); await loadMeta(); refresh(); }
+      if (current() === 'settings' && ME && ME.role === 'admin') renderSync();
+    } catch {}
+  }, 15000);
   $('#btnImport').onclick = importBank;
   $('#bankStatus').onchange = renderBank;
   $('#btnBook').onclick = bookBank;

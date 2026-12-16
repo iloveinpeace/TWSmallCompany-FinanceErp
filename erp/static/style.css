@@ -151,3 +151,6 @@ body.gated > header, body.gated > nav, body.gated > main, body.gated > #banner {
   padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
 .gchoice:hover { border-color: var(--head); background: var(--zebra); }
 .gchoice b { color: var(--navy); font-size: 15px; } .gchoice span { color: #5b6b78; font-size: 13px; }
+.pill { font-size: 12px; padding: 3px 10px; border-radius: 12px; background: rgba(255,255,255,.15); white-space: nowrap; cursor: default; }
+.pill.warn { background: #f6c36b; color: #3a2a00; }
+details.hint summary { cursor: pointer; margin: 8px 0; }
